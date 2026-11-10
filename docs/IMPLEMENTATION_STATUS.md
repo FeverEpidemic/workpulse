@@ -1,5 +1,9 @@
 # WorkPulse Implementation Status
 
+## T34 WorkPulse sebagai remote MCP server: TODO, 6 November 2026
+
+Status T34: **TODO**. Permintaan terarah pengguna, di luar PRD v0.1: claude.ai dan ChatGPT bisa membaca data karier dan menambah Activity atau draft Achievement lewat OAuth, di balik flag dan hanya untuk akun pilot. Eksekutor Claude Sonnet 5.5, gate review Claude Opus. [Spec](superpowers/specs/2026-11-06-mcp-server-design.md), [rencana](verification/T34-implementation-plan.md). Fase 1 adalah spike dengan client asli yang menunggu keputusan pemilik produk sebelum kode produk ditulis.
+
 ## T33 Multi-select di daftar CV: DONE lokal, 6 November 2026
 
 Status T33: **DONE** (acceptance lokal). Di S13 `/cv`, setiap record di "Available to add" punya checkbox. Satu tombol per section ("Add N to CV") menambahkan record yang dicentang dalam urutan daftar. Tombol Add per baris dihapus, dan tidak ada yang masuk CV sebelum tombol ditekan. Tautan *Add to CV* membuka record Suggested dalam keadaan tercentang dan terfokus, tanpa menulis apa pun. Bila satu record gagal, proses berhenti: yang sudah masuk tetap masuk, sisanya tetap tercentang, pesan menyebut jumlahnya ("1 of 3 added", juga "0 of 3"), dan daftar dimuat ulang.
