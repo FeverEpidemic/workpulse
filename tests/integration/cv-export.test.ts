@@ -1,9 +1,27 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
-import type { PdfRenderer } from "@/server/export/pdf-renderer";
+// Preview status route reads the session through getRequestContext(); integration tests bind an authenticated Supabase client.
+const session = vi.hoisted(() => ({ current: null as null | { id: string; client: unknown } }));
+vi.mock("server-only", () => ({}));
+vi.mock("@/server/auth/context", () => ({
+  getRequestContext: async () =>
+    session.current === null
+      ? { user: null, client: null, profile: null, profileUnavailable: false }
+      : {
+          user: { id: session.current.id },
+          client: session.current.client,
+          profileUnavailable: false,
+          profile: { locale: "en", deleting_at: null, onboarding_completed_at: "2026-09-01T00:00:00Z" },
+        },
+}));
 
+import { GET } from "@/app/api/cv/exports/[id]/route";
+import { exportActions } from "@/domain/cv/export-view";
+import { resolvePdfRenderer, type PdfRenderer } from "@/server/export/pdf-renderer";
+
+import { parseInThread } from "../../src/server/documents/parse-in-thread.ts";
 import {
   BUCKET,
   LONG_TIMEOUT,
@@ -16,10 +34,12 @@ import {
   createAccount,
   createAchievement,
   createEducation,
+  createExperience,
   createProject,
   createSkill,
   cvFingerprint,
   cvRevision,
+  cvView,
   drain,
   editBullet,
   exportCount,
@@ -43,15 +63,90 @@ import {
   signedUrlTtlSeconds,
   sql,
   teardownHarness,
+  type Account,
   type Client,
   type Ready,
-} from "./cv-export-support";
+} from "./support/harness";
+
+const NAME = "Siti Nurhaliza Ç. Ñuñez";
+const INDONESIAN_BULLET = "Pengelolaan anggaran Rp1,5 miliar — “tepat waktu”";
+const SECOND_INDONESIAN_BULLET = "Menyusun laporan triwulan untuk 12 cabang di Yogyakarta & Surabaya";
+
+const normalize = (value: string) => value.normalize("NFC").replace(/\s+/g, " ").trim();
+
+const routeAs = (account: Account | null, id: string) => {
+  session.current = account === null ? null : { id: account.id, client: account.clients[0] };
+  return GET(new Request(`http://localhost/api/cv/exports/${id}`), { params: Promise.resolve({ id }) });
+};
+
+const finishedDay = (exportId: string) =>
+  sql(`select to_char(finished_at at time zone 'UTC', 'YYYY-MM-DD') from public.cv_exports where id = '${exportId}'::uuid`);
+
+function longBullet(seed: number, minimum = 640): string {
+  const words: string[] = [];
+  let length = 0;
+  for (let index = 0; length < minimum; index += 1) {
+    const word = `kegiatan${seed}-${index}`;
+    words.push(word);
+    length += word.length + 1;
+  }
+  return `Capaian ${seed}: ${words.join(" ")}.`;
+}
+
+async function pageBoxes(bytes: Uint8Array): Promise<{ width: number; height: number }[]> {
+  const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
+  const task = pdfjs.getDocument({ data: new Uint8Array(bytes), useSystemFonts: false, isOffscreenCanvasSupported: false, verbosity: pdfjs.VerbosityLevel.ERRORS });
+  try {
+    const document = await task.promise;
+    const boxes: { width: number; height: number }[] = [];
+    for (let number = 1; number <= document.numPages; number += 1) {
+      const page = await document.getPage(number);
+      const [x0, y0, x1, y1] = page.view;
+      boxes.push({ width: x1! - x0!, height: y1! - y0! });
+      page.cleanup();
+    }
+    return boxes;
+  } finally {
+    await task.destroy();
+  }
+}
+
+function expectA4(boxes: { width: number; height: number }[]) {
+  expect(boxes.length).toBeGreaterThanOrEqual(1);
+  for (const box of boxes) {
+    expect(Math.abs(box.width - 595)).toBeLessThanOrEqual(1);
+    expect(Math.abs(box.height - 842)).toBeLessThanOrEqual(1);
+  }
+}
+
+async function accountWithCv(label: string, locale: "en" | "id", extraBullets: string[] = []) {
+  const account = await createAccount(label, { displayName: NAME });
+  await account.cv[0]!.ensure();
+  await account.cv[0]!.updateLayout({ expected_revision: await cvRevision(account), locale });
+  const education = await createEducation(account, "Universitas Gadjah Mada");
+  await select(account, "education", education);
+  const experience = await createExperience(account, "PT Contoh Nusantara");
+  await select(account, "experience", experience);
+  const project = await createProject(account, "Sistem Antrian Terpadu", experience);
+  await select(account, "project", project.projectId);
+  const achievements: { id: string; bullet: string }[] = [];
+  for (const [index, bullet] of [INDONESIAN_BULLET, SECOND_INDONESIAN_BULLET, ...extraBullets].entries()) {
+    const created = await createAchievement(account, `Hasil ${index + 1}`, {
+      projectId: index === 0 ? project.projectId : null, experienceId: index === 0 ? experience : null, cvBullet: bullet,
+    });
+    await select(account, "achievement", created.id);
+    achievements.push({ id: created.id, bullet });
+  }
+  return { account, achievements };
+}
+
+beforeAll(() => setupHarness());
+afterAll(async () => {
+  session.current = null;
+  await teardownHarness();
+});
 
 describe("local CV export backend integration", () => {
-  beforeAll(() => setupHarness());
-
-  afterAll(async () => teardownHarness());
-
   it("exports a ready CV end to end: readiness, request, worker, stored object, signed URL of at most five minutes", async () => {
     const { account, bullet } = await readyAccount("main", { displayName: `Siti ${SENTINEL}` });
     const service = account.exports[0]!;
@@ -69,7 +164,6 @@ describe("local CV export backend integration", () => {
     expect(info.page_count).toBeGreaterThanOrEqual(1);
     expect(info.byte_size).toBeGreaterThan(100);
 
-    // One object per attempt, under the owner's export prefix and keyed by the attempt token.
     const names = await objectNames(account.id);
     expect(names).toHaveLength(1);
     expect(info.object_key).toBe(`${account.id}/export/${names[0]}`);
@@ -87,7 +181,6 @@ describe("local CV export backend integration", () => {
     const issued = await service.issueDownload({ export_id: requested.exportId });
     expect(issued.expiresInSeconds).toBe(300);
     expect(signedUrlTtlSeconds(issued.url)).toBeLessThanOrEqual(305);
-    // The browser gets a URL and a lifetime only; there is no separate object key field (the signed path is the URL).
     expect(Object.keys(issued).sort()).toEqual(["expiresInSeconds", "url"]);
     const response = await fetch(issued.url);
     expect(response.status).toBe(200);
@@ -95,7 +188,6 @@ describe("local CV export backend integration", () => {
     expect(Buffer.from(downloaded.subarray(0, 5)).toString("latin1")).toBe("%PDF-");
     expect(downloaded.byteLength).toBe(info.byte_size);
 
-    // The same revision again returns the finished export instead of a second job.
     const again = await service.requestExport({ expected_revision: revision, idempotency_key: newKey() });
     expect(again).toMatchObject({ exportId: requested.exportId, status: "succeeded", reused: true });
     expect(exportCount(account.id)).toBe(1);
@@ -116,7 +208,6 @@ describe("local CV export backend integration", () => {
     expect(exportCount(account.id)).toBe(0);
     expect(cvFingerprint(account.id)).toBe(before);
 
-    // Keep saved wording is an explicit acknowledgement of that exact revision.
     const freshness = (await account.cv[0]!.getFreshness()).find((row) => row.target === "item" && row.item_id === itemId);
     await account.cv[0]!.resolveFreshness({
       expected_revision: await cvRevision(account),
@@ -130,7 +221,6 @@ describe("local CV export backend integration", () => {
     expect(keptPdf.text).not.toContain("Kalimat sumber versi dua");
     expect(keptPdf.text).not.toContain(bullet);
 
-    // Deleting the selected source blocks export again, until the item is removed from the CV.
     const row = await achievementRow(account, achievement.id);
     const deleted = await account.clients[1]!.rpc("delete_achievement", { p_achievement_id: achievement.id, p_expected_revision: row.revision });
     expect(deleted.error).toBeNull();
@@ -173,7 +263,6 @@ describe("local CV export backend integration", () => {
     const error = await expectExportError(request(skillsOnly), "EXPORT_BLOCKED");
     expect(error.blockers).toEqual([{ code: "CONTENT_REQUIRED" }]);
     expect(exportCount(skillsOnly.id)).toBe(0);
-    // A nameless CV cannot be built through the RPCs (onboarding requires a name); pgTAP proves NAME_REQUIRED.
   }, LONG_TIMEOUT);
 
   it("exports selected skills, certifications and an achievement with skills; the credential URL is never printed (gate review N1)", async () => {
@@ -229,7 +318,6 @@ describe("local CV export backend integration", () => {
     interface Scenario {
       name: string;
       allowedRequest: readonly string[];
-      /** Reads whatever the mutation needs, then returns the single RPC call that races the request. */
       prepare: (ready: Ready, client: Client, round: number) => Promise<() => PromiseLike<unknown>>;
       checkExported: (ready: Ready, pdfText: string, round: number) => void;
       blocker?: string;
@@ -314,8 +402,6 @@ describe("local CV export backend integration", () => {
         const ready = await readyAccount(`race-${scenario.name.slice(1, 2)}-${round}`, { clientCount: 2 });
         const revision = await cvRevision(ready.account);
         const fire = await scenario.prepare(ready, ready.account.clients[1]!, round);
-        // Round 0 sends the request first; later rounds send the mutation first and the request a few milliseconds
-        // after it, so that the request can arrive while the mutation holds its row lock.
         const delayMs = START_DELAYS_MS[round % START_DELAYS_MS.length]!;
         const mutationFirst = delayMs > 0;
         const requestCall = async () => {
@@ -327,7 +413,6 @@ describe("local CV export backend integration", () => {
         const requestOutcome = settled[mutationFirst ? 1 : 0]!;
         const mutationOutcome = settled[mutationFirst ? 0 : 1]!;
         expectOutcomes([requestOutcome], scenario.allowedRequest);
-        // The mutation always wins its own race: it only ever waits for the export lock to be released.
         expect(mutationOutcome, `mutation outcome of ${scenario.name} round ${round}`).toEqual({ code: null, message: null, details: null });
 
         if (requestOutcome.message === null) {
@@ -347,6 +432,7 @@ describe("local CV export backend integration", () => {
       }
     }, LONG_TIMEOUT);
   });
+
   it("never creates a second job: parallel requests, reused keys and a newer revision while one is active", async () => {
     const { account } = await readyAccount("dedup", { clientCount: 2 });
     const revision = await cvRevision(account);
@@ -357,24 +443,19 @@ describe("local CV export backend integration", () => {
     expect(first.exportId).toBe(second.exportId);
     expect([first.reused, second.reused].sort()).toEqual([false, true]);
     expect(exportCount(account.id)).toBe(1);
-    // Only the request that created the export owns its key; the other one was answered with the active export.
     const keyA = sql(`select idempotency_key from public.cv_exports where id = '${first.exportId}'::uuid`);
 
-    // The same key with another revision is a different payload.
     const education = await createEducation(account, "Kampus Dua");
     await select(account, "education", education);
     const newer = await cvRevision(account);
     expect(newer).toBeGreaterThan(revision);
     const reused = outcomeOf(await Promise.allSettled([account.clients[0]!.rpc("request_cv_export", { p_expected_revision: newer, p_idempotency_key: keyA })]).then((r) => r[0]!));
     expect(reused.message).toBe("IDEMPOTENCY_KEY_REUSED");
-    // The same key and revision as before still answers with the original export.
     expect(await account.exports[0]!.requestExport({ expected_revision: revision, idempotency_key: keyA })).toMatchObject({ exportId: first.exportId, reused: true });
-    // A different key at the newer revision is refused while the old export is still active.
     await expectExportError(account.exports[0]!.requestExport({ expected_revision: newer, idempotency_key: newKey() }), "EXPORT_IN_PROGRESS");
     expect(exportCount(account.id)).toBe(1);
 
     expect((await drain()).succeeded).toBe(1);
-    // After it finished, the newer revision gets its own export.
     const next = await account.exports[0]!.requestExport({ expected_revision: newer, idempotency_key: newKey() });
     expect(next.exportId).not.toBe(first.exportId);
     expect(next.reused).toBe(false);
@@ -391,7 +472,6 @@ describe("local CV export backend integration", () => {
       onRendered: () => { sql(`update public.cv_exports set lease_expires_at = clock_timestamp() - interval '1 second' where id = '${requested.exportId}'::uuid`); },
     });
     expect(stale).toMatchObject({ claimed: 1, succeeded: 0 });
-    // The next pass first expires the lease, then there is nothing queued.
     await drain();
     expect(exportInfo(requested.exportId)).toMatchObject({ status: "failed", error_code: "EXPORT_TIMEOUT", attempt_count: 1 });
     expect(await objectNames(account.id)).toEqual([]);
@@ -427,7 +507,6 @@ describe("local CV export backend integration", () => {
     await expectExportError(account.exports[0]!.retryExport({ export_id: requested.exportId }), "EXPORT_NOT_RETRYABLE");
     expect(cvFingerprint(account.id)).toBe(fingerprint);
 
-    // A new request after the third failure revalidates and builds a fresh export.
     const fresh = await account.exports[0]!.requestExport({ expected_revision: revision, idempotency_key: newKey() });
     expect(fresh.exportId).not.toBe(requested.exportId);
     expect((await drain()).succeeded).toBe(1);
@@ -467,6 +546,7 @@ describe("local CV export backend integration", () => {
 
     expect(cvFingerprint(account.id)).toBe(fingerprint);
     expect(await cvRevision(account)).toBe(revision);
+
     const regenerated = await account.exports[0]!.requestExport({ expected_revision: revision, idempotency_key: newKey() });
     expect(regenerated.exportId).not.toBe(requested.exportId);
     expect(regenerated).toMatchObject({ status: "queued", reused: false });
@@ -497,7 +577,6 @@ describe("local CV export backend integration", () => {
     const ownerExport = await request(owner.account);
     expect((await drain()).succeeded).toBe(1);
 
-    // Another account cannot see, retry or download it, and cannot tell it from a random id.
     const strangerErrors = [
       await expectExportError(other.account.exports[0]!.retryExport({ export_id: ownerExport.exportId }), "EXPORT_NOT_FOUND"),
       await expectExportError(other.account.exports[0]!.retryExport({ export_id: randomUUID() }), "EXPORT_NOT_FOUND"),
@@ -516,7 +595,6 @@ describe("local CV export backend integration", () => {
     for (const result of writes) expect(result.error).not.toBeNull();
     expect(exportInfo(ownerExport.exportId).status).toBe("succeeded");
 
-    // A deleting account: queued work fails without rendering, and no new request is accepted.
     const deleting = await readyAccount("deleting");
     const queued = await request(deleting.account);
     sql(`update public.profiles set deleting_at = now() where id = '${deleting.account.id}'::uuid`);
@@ -525,7 +603,6 @@ describe("local CV export backend integration", () => {
     await expectExportError(deleting.account.exports[0]!.requestExport({ expected_revision: 1, idempotency_key: newKey() }), "UNAUTHENTICATED");
     expect(await objectNames(deleting.account.id)).toEqual([]);
 
-    // The account starts deleting while its job is being rendered: completion fails and the object is removed.
     const midway = await readyAccount("deleting-midway");
     const midwayExport = await request(midway.account);
     const run = await drain(fake, { onRendered: () => { sql(`update public.profiles set deleting_at = now() where id = '${midway.account.id}'::uuid`); } });
@@ -555,4 +632,362 @@ describe("local CV export backend integration", () => {
     }
     expect(getAdminConfig().url).toMatch(/^http:\/\/(127\.0\.0\.1|localhost):/);
   });
+});
+
+describe("T22 export status route and downloads (real Supabase, real Storage)", () => {
+  it("serves status and named or inline downloads to the owner only, with owner-scoped short URLs and no private data", async () => {
+    const { account: owner, bullet } = await readyAccount("pva", { displayName: `Ani ${SENTINEL}`, bullet: `${SENTINEL} bullet` });
+    const other = await createAccount("pvb", { displayName: "Budi Contoh" });
+    const requested = await request(owner);
+    expect(requested.status).toBe("queued");
+
+    const queued = await routeAs(owner, requested.exportId);
+    expect(queued.status).toBe(200);
+    expect(queued.headers.get("cache-control")).toBe("no-store");
+    expect(await queued.json()).toMatchObject({ id: requested.exportId, status: "queued", expired: false, cv_revision: requested.cvRevision, page_count: null });
+
+    await drain(fake);
+    const done = await routeAs(owner, requested.exportId);
+    const body = (await done.json()) as Record<string, unknown>;
+    expect(done.status).toBe(200);
+    expect(body).toMatchObject({ id: requested.exportId, status: "succeeded", expired: false, error_code: null });
+    expect(typeof body.page_count).toBe("number");
+    for (const forbidden of ["snapshot", "object_key", "attempt_token", "lease_expires_at", "idempotency_key", "user_id"]) {
+      expect(Object.keys(body), forbidden).not.toContain(forbidden);
+    }
+    expect(JSON.stringify(body)).not.toContain(SENTINEL);
+    expect(JSON.stringify(body)).not.toContain(bullet);
+    expect(JSON.stringify(body)).not.toContain(owner.id);
+
+    const results = [
+      await routeAs(other, requested.exportId),
+      await routeAs(other, randomUUID()),
+      await routeAs(other, "not-a-uuid"),
+      await routeAs(owner, randomUUID()),
+    ];
+    const texts: string[] = [];
+    const parsed: Record<string, unknown>[] = [];
+    for (const response of results) {
+      expect(response.status).toBe(404);
+      expect(response.headers.get("cache-control")).toBe("no-store");
+      const text = await response.text();
+      texts.push(text);
+      parsed.push(JSON.parse(text) as Record<string, unknown>);
+    }
+    for (const entry of parsed) {
+      expect(Object.keys(entry).sort()).toEqual(["code", "correlationId", "message"]);
+      expect({ ...entry, correlationId: null }).toEqual({ ...parsed[0], correlationId: null });
+    }
+    expect(parsed[0]).toMatchObject({ code: "EXPORT_NOT_FOUND" });
+    const anonymous = await routeAs(null, requested.exportId);
+    expect(anonymous.status).toBe(401);
+    texts.push(await anonymous.text());
+
+    const foreign = other.exports[0]!;
+    const downloadError = await expectExportError(foreign.issueDownload({ export_id: requested.exportId, disposition: "inline" }), "EXPORT_NOT_FOUND");
+    const retryError = await expectExportError(foreign.retryExport({ export_id: requested.exportId }), "EXPORT_NOT_FOUND");
+    await expect(foreign.getExport(requested.exportId)).resolves.toBeNull();
+    await expect(foreign.listExports()).resolves.toEqual([]);
+    texts.push(JSON.stringify({ downloadError: downloadError.message, retryError: retryError.message }));
+
+    const day = finishedDay(requested.exportId);
+    expect(day).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    const named = await owner.exports[0]!.issueDownload({ export_id: requested.exportId, disposition: "attachment" });
+    const dflt = await owner.exports[0]!.issueDownload({ export_id: requested.exportId });
+    expect(Object.keys(named).sort()).toEqual(["expiresInSeconds", "url"]);
+    for (const issued of [named, dflt]) {
+      expect(issued.expiresInSeconds).toBeLessThanOrEqual(300);
+      const ttl = signedUrlTtlSeconds(issued.url);
+      expect(ttl).toBeGreaterThan(0);
+      expect(ttl).toBeLessThanOrEqual(305);
+      expect(issued.url).not.toContain(SENTINEL);
+      expect(decodeURIComponent(issued.url)).not.toMatch(/Ani|Budi|Contoh/);
+      const response = await fetch(issued.url);
+      expect(response.status).toBe(200);
+      expect(response.headers.get("content-disposition")).toContain(`attachment; filename=WorkPulse-CV-${day}.pdf`);
+      expect(Buffer.from((await response.arrayBuffer()).slice(0, 5)).toString("latin1")).toBe("%PDF-");
+    }
+
+    const inline = await owner.exports[0]!.issueDownload({ export_id: requested.exportId, disposition: "inline" });
+    expect(signedUrlTtlSeconds(inline.url)).toBeLessThanOrEqual(305);
+    expect(new URL(inline.url).searchParams.has("download")).toBe(false);
+    const inlineResponse = await fetch(inline.url, { headers: { Origin: "http://127.0.0.1:3014" } });
+    expect(inlineResponse.status).toBe(200);
+    expect(inlineResponse.headers.get("content-disposition") ?? "").not.toContain("attachment");
+    expect(inlineResponse.headers.get("access-control-allow-origin")).toBe("*");
+    expect(inlineResponse.headers.get("content-type")).toBe("application/pdf");
+    expect(Buffer.from((await inlineResponse.arrayBuffer()).slice(0, 5)).toString("latin1")).toBe("%PDF-");
+    const preflight = await fetch(inline.url, { method: "OPTIONS", headers: { Origin: "http://127.0.0.1:3014", "Access-Control-Request-Method": "GET" } });
+    expect(preflight.status).toBe(200);
+
+    sql(`update public.cv_exports set expires_at = clock_timestamp() - interval '1 minute' where id = '${requested.exportId}'::uuid`);
+    const expired = (await (await routeAs(owner, requested.exportId)).json()) as Record<string, unknown>;
+    expect(expired).toMatchObject({ status: "succeeded", expired: true });
+    await expectExportError(owner.exports[0]!.issueDownload({ export_id: requested.exportId, disposition: "inline" }), "EXPORT_EXPIRED");
+
+    const everything = [...texts, JSON.stringify(collectedErrors)].join("\n");
+    expect(everything).not.toContain(SENTINEL);
+    expect(everything).not.toContain(bullet);
+  }, LONG_TIMEOUT);
+
+  it("lets the status route follow an export from queued through running to succeeded", async () => {
+    const { account } = await readyAccount("pvc");
+    const requested = await request(account);
+    const statusOf = async () => ((await (await routeAs(account, requested.exportId)).json()) as { status: string; page_count: number | null }).status;
+    const seen = [await statusOf()];
+    await drain(fake, { onRendered: async () => { seen.push(await statusOf()); } });
+    seen.push(await statusOf());
+    expect(seen).toEqual(["queued", "running", "succeeded"]);
+  }, LONG_TIMEOUT);
+
+  it("offers Download for the saved revision, and Regenerate (as a new request) once the CV changed", async () => {
+    const { account } = await readyAccount("pvd");
+    const service = account.exports[0]!;
+    const requested = await request(account);
+    await drain(fake);
+    const saved = await cvRevision(account);
+    expect(requested.cvRevision).toBe(saved);
+
+    const [first] = await service.listExports(5);
+    const sameRevision = exportActions({ row: first!, savedRevision: saved, readiness: await service.getReadiness(), now: new Date() });
+    expect(sameRevision).toEqual({ primary: "download", secondary: [], disabledReason: null });
+
+    await account.cv[0]!.saveEdits({ expected_revision: saved, title: `Judul baru ${randomUUID().slice(0, 8)}` });
+    const savedAgain = await cvRevision(account);
+    expect(savedAgain).toBe(saved + 1);
+    const earlier = exportActions({ row: first!, savedRevision: savedAgain, readiness: await service.getReadiness(), now: new Date() });
+    expect(earlier).toEqual({ primary: "regenerate", secondary: ["download"], disabledReason: null });
+
+    const regenerated = await service.requestExport({ expected_revision: savedAgain, idempotency_key: newKey() });
+    expect(regenerated.exportId).not.toBe(requested.exportId);
+    expect(regenerated).toMatchObject({ reused: false, cvRevision: savedAgain, status: "queued" });
+    expect(exportInfo(requested.exportId).cv_revision).toBe(saved);
+    await drain(fake);
+  }, LONG_TIMEOUT);
+
+  it("offers Retry for a failure of the saved revision with attempts left, and Regenerate after the third attempt or a CV change", async () => {
+    const { account } = await readyAccount("pve");
+    const service = account.exports[0]!;
+    const requested = await request(account);
+    const now = () => new Date();
+    const newest = async () => (await service.listExports(5))[0]!;
+
+    await drain(failingRenderer("RENDERER_UNAVAILABLE"));
+    let row = await newest();
+    expect(row).toMatchObject({ id: requested.exportId, status: "failed", error_code: "RENDERER_UNAVAILABLE", attempt_count: 1 });
+    const saved = await cvRevision(account);
+    expect(exportActions({ row, savedRevision: saved, readiness: await service.getReadiness(), now: now() }).primary).toBe("retry");
+
+    for (let attempt = 2; attempt <= 3; attempt += 1) {
+      await service.retryExport({ export_id: requested.exportId });
+      await drain(failingRenderer("RENDERER_UNAVAILABLE"));
+    }
+    row = await newest();
+    expect(row).toMatchObject({ status: "failed", attempt_count: 3 });
+    expect(exportActions({ row, savedRevision: saved, readiness: await service.getReadiness(), now: now() }))
+      .toEqual({ primary: "regenerate", secondary: [], disabledReason: null });
+    await expectExportError(service.retryExport({ export_id: requested.exportId }), "EXPORT_NOT_RETRYABLE");
+
+    const other = await readyAccount("pvf");
+    const failedEarlier = await request(other.account);
+    await drain(failingRenderer("RENDERER_TIMEOUT"));
+    const earlierRow = (await other.account.exports[0]!.listExports(5))[0]!;
+    expect(earlierRow).toMatchObject({ id: failedEarlier.exportId, status: "failed", attempt_count: 1 });
+    await other.account.cv[0]!.saveEdits({ expected_revision: await cvRevision(other.account), title: `Judul ${randomUUID().slice(0, 8)}` });
+    const readiness = await other.account.exports[0]!.getReadiness();
+    expect(exportActions({ row: earlierRow, savedRevision: await cvRevision(other.account), readiness, now: now() }))
+      .toEqual({ primary: "regenerate", secondary: [], disabledReason: null });
+  }, LONG_TIMEOUT);
+
+  it("never makes two jobs for two clicks on the same saved revision", async () => {
+    const { account } = await readyAccount("pvg");
+    const service = account.exports[0]!;
+    const revision = await cvRevision(account);
+    const [one, two] = await Promise.all([
+      service.requestExport({ expected_revision: revision, idempotency_key: newKey() }),
+      service.requestExport({ expected_revision: revision, idempotency_key: newKey() }),
+    ]);
+    expect(one.exportId).toBe(two.exportId);
+    expect([one.reused, two.reused].sort()).toEqual([false, true]);
+    expect(exportCount(account.id)).toBe(1);
+    await drain(fake);
+  }, LONG_TIMEOUT);
+
+  it("regenerates an expired export as a new request after validating the saved CV", async () => {
+    const { account } = await readyAccount("pvh");
+    const service = account.exports[0]!;
+    const requested = await request(account);
+    await drain(fake);
+    sql(`update public.cv_exports set expires_at = clock_timestamp() - interval '1 minute' where id = '${requested.exportId}'::uuid`);
+    const [row] = await service.listExports(5);
+    const saved = await cvRevision(account);
+    expect(exportActions({ row: row!, savedRevision: saved, readiness: await service.getReadiness(), now: new Date() }))
+      .toEqual({ primary: "regenerate", secondary: [], disabledReason: null });
+    const regenerated = await service.requestExport({ expected_revision: saved, idempotency_key: newKey() });
+    expect(regenerated).toMatchObject({ reused: false, status: "queued" });
+    expect(regenerated.exportId).not.toBe(requested.exportId);
+    await drain(fake);
+  }, LONG_TIMEOUT);
+
+  it("blocks Export and Regenerate while the saved CV is blocked, but keeps Download of a finished PDF", async () => {
+    const { account, achievement, itemId } = await readyAccount("pvi");
+    const service = account.exports[0]!;
+    const requested = await request(account);
+    await drain(fake);
+    const source = await achievementRow(account, achievement.id);
+    const deleted = await account.clients[0]!.rpc("delete_achievement", { p_achievement_id: achievement.id, p_expected_revision: source.revision });
+    expect(deleted.error).toBeNull();
+    const readiness = await service.getReadiness();
+    expect(readiness).toMatchObject({ ready: false, blockers: [{ code: "ITEM_DELETED", item_id: itemId }] });
+    const [row] = await service.listExports(5);
+    expect(row!.id).toBe(requested.exportId);
+    const actions = exportActions({ row: row!, savedRevision: await cvRevision(account), readiness, now: new Date() });
+    expect(actions).toEqual({ primary: "regenerate", secondary: ["download"], disabledReason: "cv.export.error.blocked" });
+    const before = exportCount(account.id);
+    await expectExportError(service.requestExport({ expected_revision: await cvRevision(account), idempotency_key: newKey() }), "EXPORT_BLOCKED");
+    expect(exportCount(account.id)).toBe(before);
+  }, LONG_TIMEOUT);
+
+  it("serves, from the real Chromium renderer, the stored PDF through an inline URL: same bytes, same page count, readable text", async () => {
+    const url = process.env["WORKPULSE_PDF_GOTENBERG_URL"];
+    if (!url) throw new Error("Set WORKPULSE_PDF_GOTENBERG_URL (docs/verification/T21-pdf-renderer-runbook.md); this test never falls back to the fake renderer");
+    const health = await fetch(`${url.replace(/\/+$/, "")}/health`, { signal: AbortSignal.timeout(10_000) }).catch(() => null);
+    if (!health?.ok) throw new Error("The PDF renderer is not reachable: start workpulse-t21-pdf; this test never falls back to the fake renderer");
+    const renderer = resolvePdfRenderer({ mode: "gotenberg", baseUrl: url, nodeEnv: "test" });
+    expect(renderer.kind).toBe("gotenberg");
+
+    const bullet = "Pengelolaan anggaran Rp1,5 miliar — “tepat waktu”";
+    const { account } = await readyAccount("pvj", { displayName: "Siti Nurhaliza Ç. Ñuñez", bullet });
+    const requested = await request(account);
+    expect(await drain(renderer)).toMatchObject({ succeeded: 1, failed: {}, errored: 0 });
+
+    const status = (await (await routeAs(account, requested.exportId)).json()) as { status: string; page_count: number };
+    expect(status.status).toBe("succeeded");
+    const inline = await account.exports[0]!.issueDownload({ export_id: requested.exportId, disposition: "inline" });
+    const response = await fetch(inline.url, { headers: { Origin: "http://127.0.0.1:3014" } });
+    expect(response.status).toBe(200);
+    expect(response.headers.get("access-control-allow-origin")).toBe("*");
+    const served = new Uint8Array(await response.arrayBuffer());
+    const stored = (await pdfOf(requested.exportId)).bytes;
+    const hash = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
+    expect(hash(served)).toBe(hash(stored));
+    const parsed = await parseInThread("pdf-export", served);
+    expect(parsed.status).toBe("ok");
+    if (parsed.status !== "ok") return;
+    expect(parsed.pageCount).toBe(status.page_count);
+    expect((parsed.text ?? "").normalize("NFKC")).toContain(bullet.normalize("NFKC"));
+    expect((parsed.text ?? "").normalize("NFKC")).toContain("Siti Nurhaliza Ç. Ñuñez".normalize("NFKC"));
+  }, LONG_TIMEOUT);
+});
+
+describe("local CV export with the real Chromium renderer", () => {
+  let renderer: PdfRenderer;
+
+  beforeAll(async () => {
+    const url = process.env["WORKPULSE_PDF_GOTENBERG_URL"];
+    if (!url) throw new Error("Set WORKPULSE_PDF_GOTENBERG_URL (see docs/verification/T21-pdf-renderer-runbook.md); this suite never falls back to the fake renderer");
+    const health = await fetch(`${url.replace(/\/+$/, "")}/health`, { signal: AbortSignal.timeout(10_000) }).catch(() => null);
+    if (!health || !health.ok) throw new Error("The PDF renderer is not reachable: start workpulse-t21-pdf (docs/verification/T21-pdf-renderer-runbook.md); this suite never falls back to the fake renderer");
+    renderer = resolvePdfRenderer({ mode: "gotenberg", baseUrl: url, nodeEnv: "test" });
+    if (renderer.kind !== "gotenberg") throw new Error("The real renderer suite must use the Gotenberg renderer");
+  });
+
+  async function exportAndRead(account: Account) {
+    const requested = await request(account);
+    const run = await drain(renderer);
+    expect(run).toMatchObject({ succeeded: 1, failed: {}, errored: 0, stale: 0 });
+    const info = exportInfo(requested.exportId);
+    expect(info).toMatchObject({ status: "succeeded", error_code: null, ttl_ok: true });
+    const pdf = await pdfOf(requested.exportId);
+    return { requested, info, pdf, boxes: await pageBoxes(pdf.bytes) };
+  }
+
+  it.each(["en", "id"] as const)("renders a searchable A4 PDF with Indonesian text, an override and a long bullet (CV language %s)", async (locale) => {
+    const { account, achievements } = await accountWithCv(`real-${locale}`, locale, [longBullet(1)]);
+    const view = await cvView(account);
+    const standalone = view.items.find((item) => item.achievement_id === achievements[1]!.id)!;
+    const override = `Wording saya untuk ${locale}: Pemberdayaan 3.500 pelaku UMKM — “berkelanjutan”`;
+    await account.cv[0]!.saveEdits({
+      expected_revision: await cvRevision(account),
+      summary_override: `Analis data berpengalaman (${locale}) dengan karakter Indonesia: Ç, Ñ, ñ, —, “”.`,
+      item_overrides: [{ item_id: standalone.id, override_text: override }],
+    });
+
+    const { requested, info, pdf, boxes } = await exportAndRead(account);
+    expectA4(boxes);
+    expect(boxes).toHaveLength(info.page_count!);
+    const text = normalize(pdf.text);
+    expect(text.length).toBeGreaterThan(200);
+    expect(text).toContain(normalize(NAME));
+    expect(text).toContain(locale === "id" ? "Pengalaman" : "Experience");
+    expect(text).toContain(locale === "id" ? "Pendidikan" : "Education");
+    expect(text).toContain(normalize(INDONESIAN_BULLET));
+    expect(text).toContain(normalize(override));
+    expect(text).not.toContain(normalize(SECOND_INDONESIAN_BULLET));
+    expect(text).toContain(normalize(achievements[2]!.bullet));
+    expect(text).toContain("Universitas Gadjah Mada");
+    expect(text).toContain("Analis data berpengalaman");
+
+    const lower = text.toLowerCase();
+    expect(lower).not.toContain("evidence");
+    expect(lower).not.toContain("http");
+    for (const item of view.items) expect(text).not.toContain(item.id);
+    expect(text).not.toContain(account.id);
+    expect(text).not.toContain(requested.exportId);
+    expect(text).not.toContain("/export/");
+    expect(text).not.toContain(info.object_key!);
+  }, LONG_TIMEOUT);
+
+  it("paginates a long CV into several A4 pages without losing the first or the last bullet", async () => {
+    const extra = Array.from({ length: 12 }, (_, index) => longBullet(index + 10));
+    const { account, achievements } = await accountWithCv("real-long", "id", extra);
+    const { info, pdf, boxes } = await exportAndRead(account);
+    expect(pdf.pageCount).toBeGreaterThan(1);
+    expect(pdf.pageCount).toBeLessThanOrEqual(20);
+    expect(pdf.pageCount).toBe(info.page_count);
+    expectA4(boxes);
+    expect(boxes).toHaveLength(pdf.pageCount);
+    const text = normalize(pdf.text);
+    for (const achievement of achievements) {
+      expect(text).toContain(normalize(achievement.bullet.slice(0, 60)));
+      expect(text).toContain(normalize(achievement.bullet.slice(-60)));
+    }
+    expect(text.indexOf(normalize(NAME))).toBe(0);
+  }, LONG_TIMEOUT);
+
+  it.each([
+    ["Han", "李小龙"],
+    ["Arabic", "محمد عبدالله"],
+    ["Devanagari", "प्रिया शर्मा"],
+  ])("exports a CV whose name is written in %s script (gate review RV1)", async (_script, name) => {
+    const account = await createAccount(`real-name-${_script.toLowerCase()}`, { displayName: name });
+    await account.cv[0]!.ensure();
+    await select(account, "education", await createEducation(account, "Universitas Gadjah Mada"));
+    await select(account, "experience", await createExperience(account, "PT Contoh Nusantara"));
+    const { info, pdf, boxes } = await exportAndRead(account);
+    expectA4(boxes);
+    expect(pdf.pageCount).toBe(info.page_count);
+    const text = normalize(pdf.text);
+    expect(text).toContain("Universitas Gadjah Mada");
+    expect(text).toContain("Education");
+    expect(text).toContain("Experience");
+  }, LONG_TIMEOUT);
+
+  it("never falls back to the fake renderer: an unreachable renderer fails the job and stores nothing", async () => {
+    const { account } = await accountWithCv("real-down", "en");
+    const down = resolvePdfRenderer({ mode: "gotenberg", baseUrl: "http://127.0.0.1:9", nodeEnv: "test", timeoutMs: 2_000 });
+    expect(down.kind).toBe("gotenberg");
+    const requested = await request(account);
+    const run = await drain(down);
+    expect(run).toMatchObject({ succeeded: 0, failed: { RENDERER_UNAVAILABLE: 1 } });
+    expect(exportInfo(requested.exportId)).toMatchObject({ status: "failed", error_code: "RENDERER_UNAVAILABLE", object_key: null });
+    expect(await objectNames(account.id)).toEqual([]);
+    await account.exports[0]!.retryExport({ export_id: requested.exportId });
+    expect(await drain(renderer)).toMatchObject({ succeeded: 1 });
+    expect(exportInfo(requested.exportId)).toMatchObject({ status: "succeeded", attempt_count: 2 });
+    expect(allSummaries.every((summary) => !("pdfRenderer" in summary))).toBe(true);
+    expect(getAdmin()).toBeDefined();
+    expect(sql(`select count(*) from public.cv_exports where id = '${requested.exportId}'::uuid`)).toBe("1");
+    expect(newKey()).toMatch(/^[0-9a-f-]{36}$/);
+  }, LONG_TIMEOUT);
 });

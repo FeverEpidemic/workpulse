@@ -1,15 +1,10 @@
-import { randomBytes, randomUUID } from "node:crypto";
-import { existsSync } from "node:fs";
+import { randomUUID } from "node:crypto";
 
-import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { createActivityService } from "@/features/activity/activity-service";
 import { ProjectServiceError, createProjectService } from "@/features/project/project-service";
-import type { Database } from "@/server/supabase/database.types";
-import { getSupabaseAdminConfig, getSupabasePublicConfig } from "@/server/supabase/config";
-
-type Client = SupabaseClient<Database>;
+import { createAccount, getAdmin, required, setupHarness, teardownHarness, type Client } from "./support/harness";
 
 let admin: Client | null = null;
 let owner: Client | null = null;
@@ -17,21 +12,12 @@ let ownerConcurrent: Client | null = null;
 let other: Client | null = null;
 let ownerId = "";
 let otherId = "";
-let ownerEmail = "";
-let ownerPassword = "";
-let otherEmail = "";
-let otherPassword = "";
 let ownerProjects: ReturnType<typeof createProjectService> | null = null;
 let otherProjects: ReturnType<typeof createProjectService> | null = null;
 let ownerActivities: ReturnType<typeof createActivityService> | null = null;
 let experienceOneId = "";
 let experienceTwoId = "";
 let foreignProjectId = "";
-
-function required<T>(value: T | null | undefined, error: unknown, label: string): T {
-  if (error || value === null || value === undefined) throw new Error("Project integration setup failed: " + label);
-  return value;
-}
 
 /**
  * Creates fixtures a few at a time, in index order. Every service call first asks Auth for
@@ -65,52 +51,27 @@ function projectInput(title: string, experienceId: string | null = null, status:
 
 describe("local Project and context propagation integration", () => {
   beforeAll(async () => {
-    if (existsSync(".env.local")) process.loadEnvFile(".env.local");
-    const adminConfig = getSupabaseAdminConfig();
-    const publicConfig = getSupabasePublicConfig();
-    if (!adminConfig || !publicConfig) throw new Error("Set local Supabase URL, publishable key, and server secret key before running this test");
-
-    admin = createClient<Database>(adminConfig.url, adminConfig.secretKey, { auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false } });
-    const suffix = randomUUID().replaceAll("-", "");
-    ownerEmail = `project-owner-${suffix}@workpulse.test`;
-    otherEmail = `project-other-${suffix}@workpulse.test`;
-    ownerPassword = randomBytes(18).toString("base64url") + "Aa1!";
-    otherPassword = randomBytes(18).toString("base64url") + "Bb2!";
-
-    const ownerCreated = await admin.auth.admin.createUser({ email: ownerEmail, password: ownerPassword, email_confirm: true, user_metadata: { display_name: "Project owner" } });
-    ownerId = required(ownerCreated.data.user?.id, ownerCreated.error, "owner creation");
-    const otherCreated = await admin.auth.admin.createUser({ email: otherEmail, password: otherPassword, email_confirm: true, user_metadata: { display_name: "Project other" } });
-    otherId = required(otherCreated.data.user?.id, otherCreated.error, "other creation");
-
-    owner = createClient<Database>(publicConfig.url, publicConfig.publishableKey, { auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false } });
-    ownerConcurrent = createClient<Database>(publicConfig.url, publicConfig.publishableKey, { auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false } });
-    other = createClient<Database>(publicConfig.url, publicConfig.publishableKey, { auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false } });
-    const ownerSignIn = await owner.auth.signInWithPassword({ email: ownerEmail, password: ownerPassword });
-    required(ownerSignIn.data.user, ownerSignIn.error, "owner sign-in");
-    const ownerConcurrentSignIn = await ownerConcurrent.auth.signInWithPassword({ email: ownerEmail, password: ownerPassword });
-    required(ownerConcurrentSignIn.data.user, ownerConcurrentSignIn.error, "concurrent owner sign-in");
-    const otherSignIn = await other.auth.signInWithPassword({ email: otherEmail, password: otherPassword });
-    required(otherSignIn.data.user, otherSignIn.error, "other sign-in");
+    setupHarness();
+    admin = getAdmin();
+    const ownerAcc = await createAccount("owner", { clientCount: 2, onboard: false, prefix: "project" });
+    const otherAcc = await createAccount("other", { onboard: false, prefix: "project" });
+    ownerId = ownerAcc.id;
+    otherId = otherAcc.id;
+    owner = ownerAcc.clients[0]!;
+    ownerConcurrent = ownerAcc.clients[1]!;
+    other = otherAcc.client;
 
     const experienceOne = await admin.from("experiences").insert({ user_id: ownerId, organization: "Project integration", role_title: "Original context", kind: "employment" }).select("id").single();
     experienceOneId = required(experienceOne.data?.id, experienceOne.error, "first Experience");
     const experienceTwo = await admin.from("experiences").insert({ user_id: ownerId, organization: "Project integration", role_title: "Updated context", kind: "volunteer" }).select("id").single();
     experienceTwoId = required(experienceTwo.data?.id, experienceTwo.error, "second Experience");
 
-    ownerProjects = createProjectService(owner);
-    otherProjects = createProjectService(other);
-    ownerActivities = createActivityService(owner);
+    ownerProjects = ownerAcc.projects;
+    otherProjects = otherAcc.projects;
+    ownerActivities = ownerAcc.activities;
   });
 
-  afterAll(async () => {
-    await owner?.auth.signOut();
-    await ownerConcurrent?.auth.signOut();
-    await other?.auth.signOut();
-    if (admin) {
-      if (ownerId) await admin.auth.admin.deleteUser(ownerId);
-      if (otherId) await admin.auth.admin.deleteUser(otherId);
-    }
-  });
+  afterAll(() => teardownHarness());
 
   it("creates standalone and completed Projects with stable idempotent receipts", async () => {
     if (!ownerProjects) throw new Error("Project service unavailable");

@@ -15,7 +15,7 @@ import {
   setupHarness,
   sql,
   teardownHarness,
-} from "./account-deletion-support";
+} from "./support/harness";
 
 // T25 plan section 2.2.9, runbook step "restore without a separate ledger": the deletion receipt is kept 30 days, the
 // same bound as the backup retention. Before a restore the operator exports the user ids requested after the restore

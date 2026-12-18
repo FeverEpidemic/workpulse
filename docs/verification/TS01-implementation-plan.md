@@ -253,12 +253,12 @@ Tujuan fase ini adalah menyatukan runner terlebih dahulu dan membuktikan **semua
 
 ### Fase 4 — Harness Integration Bersama, Batch SQL & Pemangkasan Overlap pgTAP (`35 → ~24 File`)
 
-- [ ] Buat `tests/integration/support/harness.ts` (§3.3) dengan `rowsLeft` dan `sentinelHits` berbasis satu query `UNION ALL` SQL, helper reuse akun `beforeAll`, serta `teardownHarness` yang aman terhadap FK & Storage. Hapus `account-deletion-support.ts`, `cv-export-support.ts`, dan `ai-usage-support.ts`.
-- [ ] Gabungkan file integration yang terpecah sesuai §3.3 (`evidence-*.test.ts` → `evidence.test.ts`; `import-staging` + `import-renderer-real` → `import-staging.test.ts`; `cv-export*` → `cv-export.test.ts`; `m2` + `m3` + `m4` → `cross-domain.test.ts`).
-- [ ] Refaktor suite integration domain untuk memakai `support/harness.ts`, me-reuse akun `beforeAll` pada test non-destruktif, dan memangkas skenario murni constraint SQL tunggal / RLS 2-akun dasar yang sudah diuji oleh `supabase/tests/database/*.test.sql` dan `release-ownership.test.ts`. **Jangan menyentuh `release-ownership.test.ts` atau `release-restore.test.ts`** selain memperbarui import helper bila diperlukan tanpa mengubah satu pun logika katalognya.
-- [ ] Perbarui daftar file di script `test:integration:ci` pada `package.json` dan `.github/workflows/ci.yml` bila ada nama file yang berubah.
-- [ ] Jalankan seluruh `pnpm test:integration` (termasuk suite ber-ClamAV dan ber-Gotenberg), `pnpm test:pdf`, `pnpm db:test`, dan `pnpm ops:check` (wajib semua `0`).
-- [ ] Tulis receipt `docs/verification/TS01-phase4-integration-slimming.md` (catat pengurangan jumlah pembuatan akun GoTrue, panggilan `psql`, jumlah baris, dan durasi total), lalu commit.
+- [x] Buat `tests/integration/support/harness.ts` (§3.3) dengan `rowsLeft` dan `sentinelHits` berbasis satu query `UNION ALL` SQL, helper reuse akun `beforeAll`, serta `teardownHarness` yang aman terhadap FK & Storage. Hapus `account-deletion-support.ts`, `cv-export-support.ts`, dan `ai-usage-support.ts`.
+- [x] Gabungkan file integration yang terpecah sesuai §3.3 (`evidence-*.test.ts` → `evidence.test.ts`; `import-staging` + `import-renderer-real` → `import-staging.test.ts`; `cv-export*` → `cv-export.test.ts`; `m2` + `m3` + `m4` → `cross-domain.test.ts`).
+- [x] Refaktor suite integration domain untuk memakai `support/harness.ts`, me-reuse akun `beforeAll` pada test non-destruktif, dan memangkas skenario murni constraint SQL tunggal / RLS 2-akun dasar yang sudah diuji oleh `supabase/tests/database/*.test.sql` dan `release-ownership.test.ts`. **Jangan menyentuh `release-ownership.test.ts` atau `release-restore.test.ts`** selain memperbarui import helper bila diperlukan tanpa mengubah satu pun logika katalognya.
+- [x] Perbarui daftar file di script `test:integration:ci` pada `package.json` dan `.github/workflows/ci.yml` bila ada nama file yang berubah.
+- [x] Jalankan seluruh `pnpm test:integration` (termasuk suite ber-ClamAV dan ber-Gotenberg), `pnpm test:pdf`, `pnpm db:test`, dan `pnpm ops:check` (wajib semua `0`).
+- [x] Tulis receipt `docs/verification/TS01-phase4-integration-slimming.md` (catat pengurangan jumlah pembuatan akun GoTrue, panggilan `psql`, jumlah baris, dan durasi total), lalu commit.
 
 ### Fase 5 — Regresi Penuh, Benchmark Akhir & Sinkronisasi Dokumentasi
 

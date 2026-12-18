@@ -31,7 +31,7 @@ import {
   type Account,
   type Client,
   type Seeded,
-} from "./account-deletion-support";
+} from "./support/harness";
 
 // T25 plan sections 1.4 to 1.6: one catalog-driven suite for two accounts. A owns a row in every owner table, an object
 // in every storage category and a record for every RPC that takes a record id. B, signed in, tries each of them.

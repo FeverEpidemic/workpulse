@@ -24,7 +24,7 @@ import {
   teardownHarness,
   type Account,
   type Seeded,
-} from "./account-deletion-support";
+} from "./support/harness";
 
 const LONG = 150_000;
 
