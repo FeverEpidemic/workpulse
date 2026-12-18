@@ -12,7 +12,6 @@ import { drainImportWorker, type ImportWorkerScenario } from "./helpers/import-w
 type Client = SupabaseClient<Database>;
 type User = { id: string; email: string; password: string };
 
-const BASE_URL = "http://127.0.0.1:3010";
 const CONSENT_VERSION = "ai-processing-v1";
 const CONTENT_SENTINEL = "WP-PRIVATE-IMPORT-SENTINEL";
 const FILENAME_SENTINEL = `WP-FILENAME-SENTINEL-${randomUUID()}`;
@@ -595,7 +594,7 @@ test("S03 stays inside the viewport at 360 and 1440 in light and dark, including
   for (const [width, height] of [[360, 800], [1440, 900]] as const) {
     for (const theme of ["light", "dark"] as const) {
       await page.setViewportSize({ width, height });
-      await page.context().addCookies([{ name: "wp-theme", value: theme, url: BASE_URL }]);
+      await page.context().addCookies([{ name: "wp-theme", value: theme, url: String(testInfo.project.use.baseURL) }]);
       await page.goto(reviewUrl(batchId));
       await expect(page.getByRole("heading", { name: "Review imported data", level: 1 })).toBeVisible();
       await expect(page.getByText("Fix these before importing")).toBeVisible();

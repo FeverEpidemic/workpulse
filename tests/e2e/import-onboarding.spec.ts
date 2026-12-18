@@ -13,7 +13,6 @@ import { assignAiPlan, usageSql } from "../integration/ai-usage-support";
 type Client = SupabaseClient<Database>;
 type User = { id: string; email: string; password: string };
 
-const BASE_URL = "http://127.0.0.1:3009";
 const CONSENT_VERSION = "ai-processing-v1";
 const CONTENT_SENTINEL = "WP-PRIVATE-IMPORT-SENTINEL";
 let admin: Client;
@@ -252,7 +251,7 @@ test("S02 cancel while waiting keeps the batch cancelled after the worker runs",
 test("S02 empty extraction and Indonesian copy", async ({ page }, testInfo) => {
   const user = await createUser({ consent: true, locale: "id" });
   // Before onboarding completes, the interface language comes from the locale cookie (T03).
-  await page.context().addCookies([{ name: "wp-locale", value: "id", url: BASE_URL }]);
+  await page.context().addCookies([{ name: "wp-locale", value: "id", url: String(testInfo.project.use.baseURL) }]);
   await signIn(page, user);
   await expect(page.getByText("PDF atau DOCX, maksimal 10 MiB dan 20 halaman")).toBeVisible();
   await chooseFile(page, { name: "kosong.docx", mimeType: DOCX_MIME, buffer: emptyDocx() });
@@ -283,7 +282,7 @@ test("S02 layouts at 360 and 1440 in light and dark stay within the viewport", a
   for (const [width, height] of [[360, 800], [1440, 900]] as const) {
     for (const theme of ["light", "dark"] as const) {
       await page.setViewportSize({ width, height });
-      await page.context().addCookies([{ name: "wp-theme", value: theme, url: BASE_URL }]);
+      await page.context().addCookies([{ name: "wp-theme", value: theme, url: String(testInfo.project.use.baseURL) }]);
       await page.goto("/onboarding/import");
       await expect(page.getByRole("status")).toHaveText("Extraction finished");
       await expectNoOverflow(page, `s02-${width}-${theme}`);
@@ -428,7 +427,7 @@ test("T26 choice, S02 and S03 for a rules batch at 360 and 1440 in light and dar
   for (const [width, height] of [[360, 800], [1440, 900]] as const) {
     for (const theme of ["light", "dark"] as const) {
       await page.setViewportSize({ width, height });
-      await page.context().addCookies([{ name: "wp-theme", value: theme, url: BASE_URL }]);
+      await page.context().addCookies([{ name: "wp-theme", value: theme, url: String(testInfo.project.use.baseURL) }]);
       await page.goto("/onboarding/import");
       await chooseFile(page, pdf("layout.pdf", rulesCvPdf()));
       await page.getByRole("button", { name: "Upload and extract" }).click();
@@ -458,7 +457,7 @@ test("T26 choice, S02 and S03 for a rules batch at 360 and 1440 in light and dar
   for (const [width, height] of [[360, 800], [1440, 900]] as const) {
     for (const theme of ["light", "dark"] as const) {
       await page.setViewportSize({ width, height });
-      await page.context().addCookies([{ name: "wp-theme", value: theme, url: BASE_URL }]);
+      await page.context().addCookies([{ name: "wp-theme", value: theme, url: String(testInfo.project.use.baseURL) }]);
       await page.goto("/onboarding/import");
       await expect(page.getByText(RULES_NOTE)).toBeVisible();
       await expectNoOverflow(page, `t26-s02-${width}-${theme}`);
@@ -471,9 +470,9 @@ test("T26 choice, S02 and S03 for a rules batch at 360 and 1440 in light and dar
   }
 });
 
-test("T26 an empty rules result uses its own copy, in Indonesian too", async ({ page }) => {
+test("T26 an empty rules result uses its own copy, in Indonesian too", async ({ page }, testInfo) => {
   const user = await createUser({ locale: "id" });
-  await page.context().addCookies([{ name: "wp-locale", value: "id", url: BASE_URL }]);
+  await page.context().addCookies([{ name: "wp-locale", value: "id", url: String(testInfo.project.use.baseURL) }]);
   await signIn(page, user);
   const lines = ["Saya bekerja sebagai analis selama beberapa tahun di berbagai perusahaan rekaan dan tim produk.",
     "Saya suka belajar hal baru dan bekerja dengan tim lintas fungsi di banyak proyek internal yang berbeda.",
@@ -705,7 +704,7 @@ test("T28 both dialog views at 360 and 1440 in light and dark: axe, no overflow,
   for (const [width, height] of [[360, 800], [1440, 900]] as const) {
     for (const theme of ["light", "dark"] as const) {
       await page.setViewportSize({ width, height });
-      await page.context().addCookies([{ name: "wp-theme", value: theme, url: BASE_URL }]);
+      await page.context().addCookies([{ name: "wp-theme", value: theme, url: String(testInfo.project.use.baseURL) }]);
       await page.goto("/onboarding/import");
       await chooseFile(page, pdf("layout.pdf", rulesCvPdf()));
       await page.getByRole("button", { name: "Upload and extract" }).click();

@@ -13,7 +13,6 @@ import { requireRealRenderer } from "./helpers/export-worker";
 // Gate M5 (docs/verification/M5-gate-review-plan.md, Fase 3): one pilot account runs the whole product life cycle in the
 // browser, in Bahasa Indonesia, against local Supabase, private Storage, real ClamAV, real Gotenberg and the real PDF
 // renderer. Only the mail sink, worker drains, one concurrent edit and read-only checks bypass the UI.
-const ORIGIN = "http://127.0.0.1:3018";
 const MAILPIT_ORIGIN = process.env["WORKPULSE_MAILPIT_URL"] ?? "http://127.0.0.1:54324";
 const CONTAINER = process.env["WORKPULSE_TEST_DB_CONTAINER"] ?? "supabase_db_WorkPulse";
 const BUCKET = "workpulse-private";
@@ -144,8 +143,8 @@ async function snapshot(page: Page, testInfo: TestInfo, name: string): Promise<v
   await testInfo.attach(name, { path, contentType: "image/png" });
 }
 
-async function setTheme(page: Page, theme: "light" | "dark"): Promise<void> {
-  await page.context().addCookies([{ name: "wp-theme", value: theme, url: ORIGIN }]);
+async function setTheme(page: Page, theme: "light" | "dark", baseURL: string): Promise<void> {
+  await page.context().addCookies([{ name: "wp-theme", value: theme, url: baseURL }]);
 }
 
 interface MailSummary { ID: string; Subject: string; To: { Address?: string; Email?: string }[] }
@@ -154,7 +153,7 @@ interface MailSummary { ID: string; Subject: string; To: { Address?: string; Ema
  * Opens the confirmation link from the local mail sink. Local Auth only allows redirects to port 3000, so the link's
  * path and token are opened on the gate port, from an opaque-origin page as a mail client would.
  */
-async function confirmFromMail(request: APIRequestContext, page: Page, email: string): Promise<void> {
+async function confirmFromMail(request: APIRequestContext, page: Page, email: string, baseURL: string): Promise<void> {
   const deadline = Date.now() + 60_000;
   let message: MailSummary | undefined;
   while (Date.now() < deadline && !message) {
@@ -171,10 +170,10 @@ async function confirmFromMail(request: APIRequestContext, page: Page, email: st
   const body = `${detail.HTML ?? ""}\n${detail.Text ?? ""}`;
   const raw = [...body.matchAll(/href\s*=\s*["']([^"']*\/auth\/confirm[^"']*)["']/gi)].map((match) => match[1])[0];
   expect(raw, "the email links to the WorkPulse confirmation route").toBeTruthy();
-  const link = new URL(raw!.replaceAll("&amp;", "&").replaceAll("&#38;", "&").replaceAll("&#x3D;", "="), ORIGIN);
+  const link = new URL(raw!.replaceAll("&amp;", "&").replaceAll("&#38;", "&").replaceAll("&#x3D;", "="), baseURL);
   expect(link.pathname).toBe("/auth/confirm");
   expect(link.searchParams.has("token_hash")).toBe(true);
-  const target = `${ORIGIN}${link.pathname}${link.search}`;
+  const target = `${baseURL}${link.pathname}${link.search}`;
   await page.goto(`data:text/html,<a href="${encodeURIComponent(target)}">open</a>`);
   await page.getByRole("link", { name: "open" }).click();
 }
@@ -244,6 +243,7 @@ const CV_LINES = [
 ];
 
 test("M5 pilot journey: sign up → onboarding (id) → import without AI → capture with AI unavailable → confirm → evidence → CV → PDF → account deletion → sign-in refused", async ({ page, browser, request }, testInfo) => {
+  const baseURL = String(testInfo.project.use.baseURL);
   const { url, secretKey } = config();
   const admin: Client = createClient<Database>(url, secretKey, options);
   const aiVariables = Object.keys(process.env).filter((key) => /(^|_)(AI|OPENAI|ANTHROPIC|GEMINI|LLM)(_|$)/i.test(key));
@@ -277,7 +277,7 @@ test("M5 pilot journey: sign up → onboarding (id) → import without AI → ca
     await page.getByLabel("Password", { exact: true }).fill(password);
     await signUpForm.getByRole("button", { name: "Create account", exact: true }).click();
     await expect(page.getByRole("status")).toContainText("Check your inbox");
-    await confirmFromMail(request, page, email);
+    await confirmFromMail(request, page, email, String(testInfo.project.use.baseURL));
     await expect(page).toHaveURL(/\/onboarding\/import$/);
     userId = sql(`select id from auth.users where email = '${email}'`);
     expect(userId).toMatch(/^[0-9a-f-]{36}$/);
@@ -296,7 +296,7 @@ test("M5 pilot journey: sign up → onboarding (id) → import without AI → ca
 
     // 2. S02 at 360 px dark: the neutral choice, Read without AI with the keyboard, then real ClamAV and Gotenberg.
     await page.setViewportSize({ width: 360, height: 800 });
-    await setTheme(page, "dark");
+    await setTheme(page, "dark", baseURL);
     await page.goto("/onboarding/import");
     const dropzone = page.getByRole("button", { name: "File CV. Tekan Enter atau Spasi untuk memilih file." });
     await page.waitForLoadState("networkidle");
@@ -325,7 +325,7 @@ test("M5 pilot journey: sign up → onboarding (id) → import without AI → ca
     // The neutral S02 disclosure is expected (T26); no consent dialog may appear on this path.
     await expect(page.getByRole("dialog", { name: "Izinkan pemrosesan AI?" })).toHaveCount(0);
     await page.setViewportSize({ width: 1440, height: 900 });
-    await setTheme(page, "light");
+    await setTheme(page, "light", baseURL);
 
     await press(page, page.getByRole("link", { name: "Tinjau kandidat", exact: true }));
     await expect(page.getByRole("heading", { name: "Tinjau data hasil impor", level: 1 })).toBeVisible();
@@ -513,7 +513,7 @@ test("M5 pilot journey: sign up → onboarding (id) → import without AI → ca
     }
 
     // 7. S12: Axe and 360 px dark on the dialog, then deletion with password and email; a second signed-in tab loses access.
-    const second = await browser.newContext({ baseURL: ORIGIN });
+    const second = await browser.newContext({ baseURL });
     const secondPage = await second.newPage();
     await secondPage.goto("/sign-in");
     await secondPage.locator('input[type="email"]').fill(email);
@@ -522,7 +522,7 @@ test("M5 pilot journey: sign up → onboarding (id) → import without AI → ca
     await expect(secondPage).toHaveURL(/\/dashboard$/);
 
     await page.setViewportSize({ width: 360, height: 800 });
-    await setTheme(page, "dark");
+    await setTheme(page, "dark", baseURL);
     await page.goto("/settings/profile");
     await expect(page.getByRole("heading", { name: "Privasi dan akun", level: 2 })).toBeVisible();
     const dialog = page.getByRole("dialog", { name: "Hapus akun Anda secara permanen?" });
@@ -534,7 +534,7 @@ test("M5 pilot journey: sign up → onboarding (id) → import without AI → ca
     await page.keyboard.press("Escape");
     await expect(dialog).toBeHidden();
     await page.setViewportSize({ width: 1440, height: 900 });
-    await setTheme(page, "light");
+    await setTheme(page, "light", baseURL);
     await page.reload();
 
     const before = ownedRowCounts(userId);

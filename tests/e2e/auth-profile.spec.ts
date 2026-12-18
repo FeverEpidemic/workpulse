@@ -4,7 +4,6 @@ import { expect, test, type APIRequestContext, type Locator, type Page } from "@
 
 import { expectEveryFieldErrorAssociated, expectNoWcagViolations } from "./helpers/accessibility";
 
-const APP_ORIGIN = "http://127.0.0.1:3000";
 const MAILPIT_ORIGIN = process.env["WORKPULSE_MAILPIT_URL"] ?? "http://127.0.0.1:54324";
 const INITIAL_PASSWORD = "Test-password-123!";
 const UPDATED_PASSWORD = "New-test-password-456!";
@@ -51,7 +50,7 @@ async function waitForMail(
   throw new Error(`No matching local Mailpit message arrived for ${email}.`);
 }
 
-async function emailActionLink(request: APIRequestContext, message: MailSummary): Promise<string> {
+async function emailActionLink(request: APIRequestContext, message: MailSummary, baseOrigin: string): Promise<string> {
   const response = await request.get(`${MAILPIT_ORIGIN}/api/v1/message/${encodeURIComponent(message.ID)}`);
   expect(response.ok()).toBeTruthy();
   const detail = await response.json() as MailDetail;
@@ -66,16 +65,15 @@ async function emailActionLink(request: APIRequestContext, message: MailSummary)
     .replaceAll("&#38;", "&")
     .replaceAll("&#x3D;", "=")
     .replaceAll("&quot;", "\"");
-  const url = new URL(decoded, APP_ORIGIN);
-  expect(url.origin).toBe(APP_ORIGIN);
+  const url = new URL(decoded, baseOrigin);
   expect(url.pathname).toBe("/auth/confirm");
   expect(url.searchParams.has("token_hash") || url.searchParams.has("code")).toBe(true);
-  return url.toString();
+  return `${baseOrigin}${url.pathname}${url.search}`;
 }
 
-async function confirmEmail(request: APIRequestContext, page: Page, email: string, subject: RegExp): Promise<void> {
+async function confirmEmail(request: APIRequestContext, page: Page, email: string, subject: RegExp, baseOrigin: string): Promise<void> {
   const message = await waitForMail(request, email, subject);
-  const link = await emailActionLink(request, message);
+  const link = await emailActionLink(request, message, baseOrigin);
   // Click from an opaque-origin page, as a mail client would. A plain goto has no
   // initiator, so it sends SameSite=Strict cookies that a real email click does not.
   await page.goto(`data:text/html,<a href="${encodeURIComponent(link)}">open</a>`);
@@ -179,7 +177,7 @@ test("email auth, onboarding, profile recovery, conflict recovery, and foundatio
   await page.getByRole("button", { name: "Create account", exact: true }).last().click();
   await expect(page.getByRole("status")).toContainText("Check your inbox");
 
-  await confirmEmail(request, page, email, /confirm/i);
+  await confirmEmail(request, page, email, /confirm/i, String(testInfo.project.use.baseURL));
   await expect(page).toHaveURL(/\/onboarding\/import$/);
   await page.getByRole("link", { name: "Start manually" }).click();
   await expect(page).toHaveURL(/\/settings\/profile\?mode=onboarding$/);
@@ -205,7 +203,7 @@ test("email auth, onboarding, profile recovery, conflict recovery, and foundatio
   await page.getByLabel("Password", { exact: true }).fill(INITIAL_PASSWORD);
   await page.getByRole("button", { name: "Create account", exact: true }).last().click();
   await expect(page.getByRole("status")).toContainText("Check your inbox");
-  await confirmEmail(request, page, otherEmail, /confirm/i);
+  await confirmEmail(request, page, otherEmail, /confirm/i, String(testInfo.project.use.baseURL));
   await expect(page).toHaveURL(/\/onboarding\/import$/);
   await page.getByRole("link", { name: "Start manually" }).click();
   await expect(page).toHaveURL(/\/settings\/profile\?mode=onboarding$/);
@@ -321,7 +319,7 @@ test("email auth, onboarding, profile recovery, conflict recovery, and foundatio
   await expect(page.locator("#profile-settings-form").getByRole("status")).toContainText("Profile saved.");
 
   const staleTab = await page.context().newPage();
-  await staleTab.goto(`${APP_ORIGIN}/settings/profile`);
+  await staleTab.goto("/settings/profile");
   await expect(staleTab.getByLabel("Headline")).toHaveValue("Unsaved draft before session expiry");
   await page.getByLabel("Headline").fill("Saved in the first tab");
   await page.locator("#profile-settings-form").getByRole("button", { name: "Save profile" }).click();
@@ -391,7 +389,7 @@ test("email auth, onboarding, profile recovery, conflict recovery, and foundatio
   await addRecord(experiences, { organization: privateOrganization, role_title: privateRole, start_precision: "unknown" });
 
   const experienceTab = await page.context().newPage();
-  await experienceTab.goto(`${APP_ORIGIN}/settings/profile`);
+  await experienceTab.goto("/settings/profile");
   const experienceSectionStale = await careerSection(experienceTab, "Experience");
   const experienceDetailsStale = experienceSectionStale.locator("details").filter({ hasText: `${privateRole} · ${privateOrganization}` }).first();
   await experienceDetailsStale.locator("summary").first().click();
@@ -479,7 +477,7 @@ test("email auth, onboarding, profile recovery, conflict recovery, and foundatio
   await page.getByLabel("Email address").fill(email);
   await page.getByRole("button", { name: "Send recovery link" }).click();
   await expect(page.getByRole("status")).toContainText("If an account matches that address");
-  await confirmEmail(request, page, email, /reset/i);
+  await confirmEmail(request, page, email, /reset/i, String(testInfo.project.use.baseURL));
   await expect(page).toHaveURL(/\/update-password$/);
   await page.getByLabel("Password", { exact: true }).fill(UPDATED_PASSWORD);
   await page.getByLabel("Confirm password").fill(UPDATED_PASSWORD);

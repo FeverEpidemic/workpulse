@@ -10,7 +10,6 @@ import { expectNoWcagViolations } from "./helpers/accessibility";
 type Client = SupabaseClient<Database>;
 type User = { id: string; email: string; password: string; client: Client };
 
-const BASE_URL = "http://127.0.0.1:3012";
 const SENTINEL = `WP-PRIVATE-CV-E2E-${randomUUID()}`;
 
 let admin: Client;
@@ -146,8 +145,8 @@ async function snapshot(page: Page, testInfo: TestInfo, name: string) {
   await testInfo.attach(name, { body: shot, contentType: "image/png" });
 }
 
-async function secondSession(browser: Browser, user: User) {
-  const context = await browser.newContext({ baseURL: BASE_URL });
+async function secondSession(browser: Browser, user: User, baseURL: string) {
+  const context = await browser.newContext({ baseURL });
   const page = await context.newPage();
   await signIn(page, user);
   return { context, page };
@@ -328,7 +327,7 @@ test("removing a parent asks first, names its achievements, and keeps everything
   await expect(section(page, "achievements").locator('[data-testid="cv-item"]')).toHaveCount(0);
 });
 
-test("a stale save in a second session keeps the typed text and asks which version to use; nothing is overwritten silently", async ({ page, browser }) => {
+test("a stale save in a second session keeps the typed text and asks which version to use; nothing is overwritten silently", async ({ page, browser }, testInfo) => {
   const user = await createUser();
   await createEducation(user);
   await signIn(page, user);
@@ -337,7 +336,7 @@ test("a stale save in a second session keeps the typed text and asks which versi
   await page.locator("#cv-summary").fill("Ringkasan dari sesi A");
   await page.locator("#cv-headline").fill("Headline A");
 
-  const other = await secondSession(browser, user);
+  const other = await secondSession(browser, user, String(testInfo.project.use.baseURL));
   await other.page.locator("#cv-summary").fill("Ringkasan dari sesi B");
   await saveButton(other.page).click();
   await expect(status(other.page)).toContainText("All changes saved");
@@ -373,7 +372,7 @@ test("a stale save in a second session keeps the typed text and asks which versi
   await other.context.close();
 });
 
-test("wording typed for an item removed in another session is reported, not dropped silently", async ({ page, browser }) => {
+test("wording typed for an item removed in another session is reported, not dropped silently", async ({ page, browser }, testInfo) => {
   const user = await createUser();
   await createEducation(user);
   await createSkill(user, "SQL");
@@ -383,7 +382,7 @@ test("wording typed for an item removed in another session is reported, not drop
   await page.getByLabel("CV wording for S1, Informatika").fill("Teks yang belum disimpan");
   await expect(status(page)).toContainText("Unsaved changes");
 
-  const other = await secondSession(browser, user);
+  const other = await secondSession(browser, user, String(testInfo.project.use.baseURL));
   await other.page.getByRole("button", { name: "Remove S1, Informatika from CV" }).click();
   await expect(section(other.page, "education").locator('[data-testid="cv-item"]')).toHaveCount(0);
   await other.context.close();
@@ -453,7 +452,7 @@ test("layout, accessibility and theme: side by side at 1440 px, stacked at 360 p
   for (const [width, height] of [[360, 800], [1440, 900]] as const) {
     for (const theme of ["light", "dark"] as const) {
       await page.setViewportSize({ width, height });
-      await page.context().addCookies([{ name: "wp-theme", value: theme, url: BASE_URL }]);
+      await page.context().addCookies([{ name: "wp-theme", value: theme, url: String(testInfo.project.use.baseURL) }]);
       await page.goto("/cv");
       await expect(page.getByRole("heading", { name: "CV", level: 1 })).toBeVisible();
       await expectNoOverflow(page, `cv-${width}-${theme}`);
@@ -594,7 +593,7 @@ test("a record that disappears mid-batch stops the run: earlier records stay in,
   expect(await cvItemCount(user)).toBe(2);
 });
 
-test("a batch keeps unsaved wording, and a stale revision from another session still ends in the conflict flow", async ({ page, browser }) => {
+test("a batch keeps unsaved wording, and a stale revision from another session still ends in the conflict flow", async ({ page, browser }, testInfo) => {
   const user = await createUser();
   await createEducation(user);
   await createAchievement(user, "Catatan satu", null);
@@ -620,7 +619,7 @@ test("a batch keeps unsaved wording, and a stale revision from another session s
   await page.waitForLoadState("networkidle");
   await page.getByRole("button", { name: "Edit wording for S1, Informatika" }).click();
   await page.getByLabel("CV wording for S1, Informatika").fill("Teks kedua");
-  const other = await secondSession(browser, user);
+  const other = await secondSession(browser, user, String(testInfo.project.use.baseURL));
   await other.page.locator("#cv-summary").fill("Ringkasan sesi lain");
   await saveButton(other.page).click();
   await expect(status(other.page)).toContainText("All changes saved");
@@ -653,7 +652,7 @@ test("pool rows are one 44 px target, long names wrap, and nothing overflows or 
   for (const [width, height] of [[360, 800], [1440, 900]] as const) {
     for (const theme of ["light", "dark"] as const) {
       await page.setViewportSize({ width, height });
-      await page.context().addCookies([{ name: "wp-theme", value: theme, url: BASE_URL }]);
+      await page.context().addCookies([{ name: "wp-theme", value: theme, url: String(testInfo.project.use.baseURL) }]);
       await page.goto("/cv");
       await page.waitForLoadState("networkidle");
       const rows = section(page, "achievements").locator(".cv-pool-label");

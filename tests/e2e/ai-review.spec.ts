@@ -11,7 +11,6 @@ import { drainAiWorker } from "./helpers/ai-worker";
 type Client = SupabaseClient<Database>;
 type User = { id: string; email: string; password: string };
 
-const BASE_URL = "http://127.0.0.1:3008";
 const CONSENT_VERSION = "ai-processing-v1";
 let admin: Client;
 const users: User[] = [];
@@ -398,7 +397,7 @@ test("S06 layouts at 360 and 1440 in light and dark stay within the viewport", a
   for (const [width, height] of [[360, 800], [1440, 900]] as const) {
     for (const theme of ["light", "dark"] as const) {
       await page.setViewportSize({ width, height });
-      await page.context().addCookies([{ name: "wp-theme", value: theme, url: BASE_URL }]);
+      await page.context().addCookies([{ name: "wp-theme", value: theme, url: String(testInfo.project.use.baseURL) }]);
       await page.goto(`/activity/${activityId}`);
       await expect(panel(page).getByRole("heading", { name: "Suggested wording" })).toBeVisible();
       await expectNoOverflow(page, `s06-${width}-${theme}`);

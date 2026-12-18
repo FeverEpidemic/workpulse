@@ -326,7 +326,7 @@ async function tabUntilFocused(page: Page, selector: string): Promise<void> {
 
 async function attachScreenshot(page: Page, testInfo: TestInfo, name: string, route: string, width: number, height: number, theme: "light" | "dark"): Promise<void> {
   await page.setViewportSize({ width, height });
-  await page.context().addCookies([{ name: "wp-theme", value: theme, url: "http://127.0.0.1:3005" }]);
+  await page.context().addCookies([{ name: "wp-theme", value: theme, url: String(testInfo.project.use.baseURL) }]);
   await page.goto(route);
   await expect(page.locator("h1")).toBeVisible();
   const dimensions = await page.evaluate(() => ({ width: document.documentElement.clientWidth, scroll: document.documentElement.scrollWidth }));

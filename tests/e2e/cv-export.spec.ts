@@ -14,7 +14,6 @@ type Client = SupabaseClient<Database>;
 type User = { id: string; email: string; password: string; client: Client };
 type SourceType = "experience" | "project" | "achievement" | "education" | "skill" | "certification";
 
-const BASE_URL = "http://127.0.0.1:3014";
 const SHOTS = "docs/verification/T22-screenshots";
 const BUCKET = "workpulse-private";
 const CONTAINER = process.env["WORKPULSE_TEST_DB_CONTAINER"] ?? "supabase_db_WorkPulse";
@@ -267,8 +266,8 @@ function collectConsole(page: Page): string[] {
   return seen;
 }
 
-async function secondSession(browser: Browser, user: User, returnTo = "/cv/preview") {
-  const context = await browser.newContext({ baseURL: BASE_URL });
+async function secondSession(browser: Browser, user: User, baseURL: string, returnTo = "/cv/preview") {
+  const context = await browser.newContext({ baseURL });
   const page = await context.newPage();
   await signIn(page, user, returnTo);
   return { context, page };
@@ -312,7 +311,7 @@ test("access: anonymous goes to sign-in and back, an account without a CV sees a
   expect(documents.count).toBe(0);
 
   // The status route answers an anonymous request with a generic 401.
-  const anonymous = await request.get(`${BASE_URL}/api/cv/exports/${randomUUID()}`);
+  const anonymous = await request.get(`/api/cv/exports/${randomUUID()}`);
   expect(anonymous.status()).toBe(401);
   expect(anonymous.headers()["cache-control"]).toBe("no-store");
 });
@@ -378,7 +377,7 @@ test("graduate journey with the keyboard: select, save, open S14, export with th
   }
 
   // The initial HTML of the page never contained a download address.
-  const html = await (await page.context().request.get(`${BASE_URL}/cv/preview`)).text();
+  const html = await (await page.context().request.get("/cv/preview")).text();
   expect(html).not.toMatch(/token=|\/storage\/v1\/object\/sign|signedUrl/);
 
   // Download: a generic dated name, and the bytes are a PDF.
@@ -389,7 +388,7 @@ test("graduate journey with the keyboard: select, save, open S14, export with th
   expect(errors.filter((message) => !/Failed to load resource/.test(message))).toEqual([]);
 });
 
-test("unsaved wording closes the way to S14 with a visible reason, and S14 itself shows only the saved revision", async ({ page, browser }) => {
+test("unsaved wording closes the way to S14 with a visible reason, and S14 itself shows only the saved revision", async ({ page, browser }, testInfo) => {
   const user = await createUser();
   await readyCv(user);
   await signIn(page, user, "/cv");
@@ -407,7 +406,7 @@ test("unsaved wording closes the way to S14 with a visible reason, and S14 itsel
   await expect(page).toHaveURL(/\/cv$/);
 
   // Opening S14 straight away (another tab) shows the saved revision and none of the draft.
-  const other = await secondSession(browser, user, "/cv/preview");
+  const other = await secondSession(browser, user, String(testInfo.project.use.baseURL), "/cv/preview");
   await expect(other.page.getByTestId("cv-export-revision")).toHaveText(`Saved revision ${(await cvDoc(user)).revision}`);
   await expect(preview(other.page)).toContainText("Bullet Hasil skripsi");
   await expect(other.page.locator("body")).not.toContainText(draft);
@@ -564,7 +563,7 @@ test("when the PDF pages cannot be loaded the page says so, offers Try again, an
   await expectPageDrawn(page, "after Try again", 1);
 });
 
-test("two tabs: a CV saved in one tab turns Export in the other into a reload prompt and creates no export", async ({ page, browser }) => {
+test("two tabs: a CV saved in one tab turns Export in the other into a reload prompt and creates no export", async ({ page, browser }, testInfo) => {
   const user = await createUser();
   await readyCv(user);
   await signIn(page, user);
@@ -572,7 +571,7 @@ test("two tabs: a CV saved in one tab turns Export in the other into a reload pr
   await expect(page.getByTestId("cv-export-revision")).toHaveText(`Saved revision ${shown}`);
 
   // Another tab saves the CV.
-  const other = await secondSession(browser, user, "/cv");
+  const other = await secondSession(browser, user, String(testInfo.project.use.baseURL), "/cv");
   await other.page.locator("#cv-title").fill(`Judul dari tab lain ${randomUUID().slice(0, 6)}`);
   await other.page.getByRole("button", { name: "Save changes", exact: true }).click();
   await expect(saveStatus(other.page)).toHaveText("All changes saved");
@@ -595,11 +594,11 @@ test("two tabs: a CV saved in one tab turns Export in the other into a reload pr
   await other.context.close();
 });
 
-test("isolation: another account cannot see, download or retry an export, and the owner's private text never reaches it", async ({ page, browser, request }) => {
+test("isolation: another account cannot see, download or retry an export, and the owner's private text never reaches it", async ({ page, browser, request }, testInfo) => {
   const owner = await createUser("Ani Pemilik");
   const { achievement } = await readyCv(owner);
   await saveCvEdits(owner, { title: `CV ${SENTINEL}`, item_overrides: [{ item_id: await itemIdFor(owner, achievement), override_text: `Wording ${SENTINEL}` }] });
-  const ownerSession = await secondSession(browser, owner);
+  const ownerSession = await secondSession(browser, owner, String(testInfo.project.use.baseURL));
   await ownerSession.page.getByTestId("cv-export-export").click();
   expect(await drainExportWorker("fake")).toMatchObject({ claimed: 1, succeeded: 1 });
   await expect(ownerSession.page.getByTestId("cv-export-status")).toContainText("PDF ready", { timeout: 30_000 });
@@ -619,7 +618,7 @@ test("isolation: another account cannot see, download or retry an export, and th
   await expect(page.getByTestId("cv-export-row")).toHaveCount(0);
 
   const results = await Promise.all([ownerExport!.id, randomUUID(), "not-a-uuid"].map(async (id) => {
-    const response = await page.request.get(`${BASE_URL}/api/cv/exports/${id}`);
+    const response = await page.request.get(`/api/cv/exports/${id}`);
     return { status: response.status(), body: await response.json() as Record<string, unknown>, cache: response.headers()["cache-control"] };
   }));
   for (const result of results) {
@@ -635,7 +634,7 @@ test("isolation: another account cannot see, download or retry an export, and th
   expect(await page.content()).not.toContain(SENTINEL);
   expect(seen.join("\n")).not.toContain(SENTINEL);
   expect(errors.join("\n")).not.toContain(SENTINEL);
-  const anonymous = await request.get(`${BASE_URL}/api/cv/exports/${ownerExport!.id}`);
+  const anonymous = await request.get(`/api/cv/exports/${ownerExport!.id}`);
   expect(anonymous.status()).toBe(401);
   await ownerSession.context.close();
 });
@@ -657,7 +656,7 @@ test("accessibility, responsive layout and themes: six states, 360 and 1440 px, 
   // running: a real queued export that the database moved to running by hand (its lease outlives the test);
   // succeeded: the real renderer; failed: a renderer that is not available (retriable failure).
   const queueExport = async (user: User) => {
-    const session = await secondSession(browser, user);
+    const session = await secondSession(browser, user, String(testInfo.project.use.baseURL));
     await session.page.getByTestId("cv-export-export").click();
     await expect(session.page.getByTestId("cv-export-status")).toContainText("Waiting to start");
     await session.context.close();
@@ -681,7 +680,7 @@ test("accessibility, responsive layout and themes: six states, 360 and 1440 px, 
   const themes = ["light", "dark"] as const;
   const view = async (user: User, width: number, theme: "light" | "dark", text: string, pdf = false) => {
     await page.setViewportSize({ width, height: width === 360 ? 780 : 900 });
-    await page.context().addCookies([{ name: "wp-theme", value: theme, url: BASE_URL }]);
+    await page.context().addCookies([{ name: "wp-theme", value: theme, url: String(testInfo.project.use.baseURL) }]);
 
     await page.goto("/cv/preview");
     if (page.url().includes("/sign-in")) await signIn(page, user);

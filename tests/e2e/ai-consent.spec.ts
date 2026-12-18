@@ -10,7 +10,6 @@ import { expectNoWcagViolations } from "./helpers/accessibility";
 type Client = SupabaseClient<Database>;
 type User = { id: string; email: string; password: string };
 
-const BASE_URL = "http://127.0.0.1:3007";
 let admin: Client;
 const users: User[] = [];
 
@@ -56,7 +55,7 @@ async function consentRow(userId: string) {
 
 async function expectNoOverflow(page: Page, testInfo: TestInfo, name: string, width: number, height: number, theme: "light" | "dark") {
   await page.setViewportSize({ width, height });
-  await page.context().addCookies([{ name: "wp-theme", value: theme, url: BASE_URL }]);
+  await page.context().addCookies([{ name: "wp-theme", value: theme, url: String(testInfo.project.use.baseURL) }]);
   await page.goto("/settings/profile");
   await expect(page.getByRole("heading", { name: "AI processing" })).toBeVisible();
   await page.waitForLoadState("networkidle");
@@ -185,9 +184,10 @@ test("S12 AI consent: decline, allow, withdraw, conflict, locale and accessibili
 
   // 4. Conflict: a second tab with a stale profile revision cannot overwrite the newer setting.
   await page.goto("/settings/profile");
-  const staleContext = await browser.newContext({ storageState: await page.context().storageState() });
+  const baseURL = String(testInfo.project.use.baseURL);
+  const staleContext = await browser.newContext({ baseURL, storageState: await page.context().storageState() });
   const stale = await staleContext.newPage();
-  await stale.goto(`${BASE_URL}/settings/profile`);
+  await stale.goto("/settings/profile");
   await expect(stale.getByTestId("ai-consent-status")).toHaveText("Not allowed");
 
   await allowTrigger.click();
@@ -210,7 +210,7 @@ test("S12 AI consent: decline, allow, withdraw, conflict, locale and accessibili
     }
   }
   await page.setViewportSize({ width: 360, height: 800 });
-  await page.context().addCookies([{ name: "wp-theme", value: "dark", url: BASE_URL }]);
+  await page.context().addCookies([{ name: "wp-theme", value: "dark", url: baseURL }]);
   await page.goto("/settings/profile");
   await expectNoWcagViolations(page, testInfo, "s12-consent-360-dark");
 });

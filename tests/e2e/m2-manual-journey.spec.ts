@@ -15,7 +15,6 @@ import { expectNoWcagViolations } from "./helpers/accessibility";
 // against local Supabase, private Storage and real ClamAV. Only account creation and worker drain
 // bypass the UI. The browser clock runs in UTC-11 while the profile uses UTC+14, so the two calendar
 // dates always differ and the capture default must come from the profile timezone.
-const ORIGIN = "http://127.0.0.1:3006";
 const BROWSER_TIMEZONE = "Pacific/Pago_Pago";
 const PROFILE_TIMEZONE = "Pacific/Kiritimati";
 const AI_CLAIM = /analy[sz]|menganalisis|AI suggestion|saran AI/i;
@@ -113,7 +112,7 @@ async function uploadEvidence(page: Page, filename: string, bytes: Buffer): Prom
   // The attachment control is a client component: wait for hydration and its first list load.
   await page.waitForLoadState("networkidle");
   await expect(page.getByText("Loading evidence…", { exact: true })).toHaveCount(0);
-  const reserved = page.waitForResponse((response) => response.url() === `${ORIGIN}/api/evidence` && response.request().method() === "POST");
+  const reserved = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/evidence" && response.request().method() === "POST");
   await page.getByLabel("Choose an evidence file").setInputFiles({ name: filename, mimeType: "application/pdf", buffer: bytes });
   const reservation = await reserved;
   expect(reservation.status()).toBe(200);
@@ -318,7 +317,7 @@ test("M2 manual journey: note → project → achievement → private evidence �
     await expect(page.locator(".evidence-item").filter({ hasText: "m2-proof.pdf" }).getByRole("button", { name: "Download m2-proof.pdf" })).toHaveCount(0);
     await drain();
     await waitForReady(page, "m2-proof.pdf");
-    const signedResponse = page.waitForResponse((response) => response.url() === `${ORIGIN}/api/evidence/${achievementEvidenceId}/download`);
+    const signedResponse = page.waitForResponse((response) => new URL(response.url()).pathname === `/api/evidence/${achievementEvidenceId}/download`);
     const downloadEvent = page.waitForEvent("download");
     await page.getByRole("button", { name: "Download m2-proof.pdf", exact: true }).click();
     const signed = await (await signedResponse).json() as { url: string; expiresInSeconds: number };
@@ -410,8 +409,9 @@ test("M2 manual journey: note → project → achievement → private evidence �
     await expect(page).toHaveURL(new RegExp(`/projects/${projectId}`));
 
     // 11. Mobile 360×800 dark pass without horizontal overflow.
+    const baseURL = String(testInfo.project.use.baseURL);
     await page.setViewportSize({ width: 360, height: 800 });
-    await page.context().addCookies([{ name: "wp-theme", value: "dark", url: ORIGIN }]);
+    await page.context().addCookies([{ name: "wp-theme", value: "dark", url: baseURL }]);
     for (const [label, route] of [["dashboard", "/dashboard"], ["achievement", `/achievements/${achievementId}`], ["timeline", "/timeline"]] as const) {
       await page.goto(route);
       await expect(page.locator("h1").first()).toBeVisible();
@@ -422,7 +422,7 @@ test("M2 manual journey: note → project → achievement → private evidence �
     await page.setViewportSize({ width: 1440, height: 900 });
 
     // 9. Isolation: account B cannot read, count or deep-link A's records, and responses match random IDs.
-    const context = await browser.newContext({ baseURL: ORIGIN, timezoneId: BROWSER_TIMEZONE, locale: "en-US" });
+    const context = await browser.newContext({ baseURL, timezoneId: BROWSER_TIMEZONE, locale: "en-US" });
     const otherPage = await context.newPage();
     try {
       await signIn(otherPage, other);
@@ -438,7 +438,7 @@ test("M2 manual journey: note → project → achievement → private evidence �
         await expect(otherPage.getByRole("heading", { name: "Record unavailable" })).toBeVisible();
         expect(await otherPage.locator("main").innerText(), `${kind} foreign vs random`).toBe(randomText);
       }
-      const headers = { origin: ORIGIN };
+      const headers = { origin: baseURL };
       const foreign = await context.request.post(`/api/evidence/${achievementEvidenceId}/download`, { headers });
       const random = await context.request.post(`/api/evidence/${randomId}/download`, { headers });
       expect(foreign.status()).toBe(404);

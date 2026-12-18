@@ -11,7 +11,6 @@ import { drainUntilCompleted, objectCount, receiptStatus, sql } from "./helpers/
 type Client = SupabaseClient<Database>;
 type User = { id: string; email: string; password: string };
 
-const BASE_URL = "http://127.0.0.1:3015";
 const SHOTS = "docs/verification/T23-screenshots";
 const SENTINEL = `WP-PRIVATE-ACCOUNT-SENTINEL-${randomUUID()}`;
 const BUCKET = "workpulse-private";
@@ -79,10 +78,10 @@ let shared: { user: User; cookies: Cookie[] } | undefined;
  * The dialog and screenshot tests never delete their account, so they share one account and one browser sign-in.
  * The session cookies are copied into each test's own page.
  */
-async function signInShared(page: Page, browser: Browser): Promise<User> {
+async function signInShared(page: Page, browser: Browser, baseURL: string): Promise<User> {
   if (!shared) {
     const user = await createUser("shared");
-    const context = await browser.newContext({ baseURL: BASE_URL });
+    const context = await browser.newContext({ baseURL });
     await signIn(await context.newPage(), user);
     shared = { user, cookies: (await context.storageState()).cookies };
     await context.close();
@@ -125,8 +124,8 @@ async function overflow(page: Page): Promise<{ page: boolean; dialog: boolean }>
   });
 }
 
-async function setTheme(page: Page, theme: "light" | "dark"): Promise<void> {
-  await page.context().addCookies([{ name: "wp-theme", value: theme, url: BASE_URL }]);
+async function setTheme(page: Page, theme: "light" | "dark", baseURL: string): Promise<void> {
+  await page.context().addCookies([{ name: "wp-theme", value: theme, url: baseURL }]);
 }
 
 test.beforeAll(() => {
@@ -154,8 +153,9 @@ test("S12 deletion with the keyboard: wrong password, wrong email, then the acco
   await seedData(owner);
   await seedData(other);
 
+  const baseURL = String(testInfo.project.use.baseURL);
   // The same account in a second browser, signed in before the deletion.
-  const secondContext = await browser.newContext({ baseURL: BASE_URL });
+  const secondContext = await browser.newContext({ baseURL });
   const secondPage = await secondContext.newPage();
   await signIn(secondPage, owner);
   await signIn(page, owner);
@@ -240,7 +240,7 @@ test("S12 deletion with the keyboard: wrong password, wrong email, then the acco
 
   // 5. The other account is untouched and still works.
   expect(objectCount(other.id)).toBe(1);
-  const bystander = await browser.newContext({ baseURL: BASE_URL });
+  const bystander = await browser.newContext({ baseURL });
   const bystanderPage = await bystander.newPage();
   await signIn(bystanderPage, other);
   await bystanderPage.goto("/activity");
@@ -249,7 +249,7 @@ test("S12 deletion with the keyboard: wrong password, wrong email, then the acco
 });
 
 test("S12 dialog: Escape and Cancel return focus to the trigger, and reduced motion changes nothing", async ({ page, browser }, testInfo) => {
-  const user = await signInShared(page, browser);
+  const user = await signInShared(page, browser, String(testInfo.project.use.baseURL));
   await expectNoWcagViolations(page, testInfo, "s12-delete-closed");
 
   await openDialog(page);
@@ -290,9 +290,10 @@ test("S12 dialog: Escape and Cancel return focus to the trigger, and reduced mot
 for (const theme of ["light", "dark"] as const) {
   for (const [width, height] of [[360, 780], [1440, 900]] as const) {
     test(`S12 states at ${width}px in ${theme}: no overflow, Axe clean, screenshots`, async ({ page, browser }, testInfo: TestInfo) => {
-      await setTheme(page, theme);
+      const baseURL = String(testInfo.project.use.baseURL);
+      await setTheme(page, theme, baseURL);
       await page.setViewportSize({ width, height });
-      const user = await signInShared(page, browser);
+      const user = await signInShared(page, browser, baseURL);
 
       const card = page.locator(".delete-account");
       await card.scrollIntoViewIfNeeded();

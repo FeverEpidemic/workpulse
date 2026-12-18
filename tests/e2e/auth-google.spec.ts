@@ -16,7 +16,6 @@ import { sql } from "./helpers/account-deletion-worker";
 type Client = SupabaseClient<Database>;
 type User = { id: string; email: string; password: string };
 
-const BASE_URL = "http://127.0.0.1:3016";
 const SUPABASE_ORIGIN = "http://127.0.0.1:54321";
 const SHOTS = "docs/verification/T29-screenshots";
 const GOOGLE_NAME = "Sentinel Google T29";
@@ -66,11 +65,11 @@ async function signIn(page: Page, user: User, expectUrl: RegExp): Promise<void> 
 
 /** One sign-in per fixture account; later tests copy its cookies (local Auth allows 30 sign-ins per 5 minutes). */
 const sessions = new Map<string, { user: User; cookies: Cookie[] }>();
-async function sessionFor(browser: Browser, label: string, complete: boolean, expectUrl: RegExp) {
+async function sessionFor(browser: Browser, label: string, complete: boolean, expectUrl: RegExp, baseURL: string) {
   let session = sessions.get(label);
   if (!session) {
     const user = await createGoogleUser(label, complete);
-    const context = await browser.newContext({ baseURL: BASE_URL });
+    const context = await browser.newContext({ baseURL });
     await signIn(await context.newPage(), user, expectUrl);
     session = { user, cookies: (await context.storageState()).cookies };
     sessions.set(label, session);
@@ -99,8 +98,8 @@ async function stubGoogle(page: Page) {
   return { authorize, google };
 }
 
-async function setTheme(page: Page, theme: "light" | "dark"): Promise<void> {
-  await page.context().addCookies([{ name: "wp-theme", value: theme, url: BASE_URL }]);
+async function setTheme(page: Page, theme: "light" | "dark", baseURL: string): Promise<void> {
+  await page.context().addCookies([{ name: "wp-theme", value: theme, url: baseURL }]);
 }
 
 async function horizontalOverflow(page: Page): Promise<{ page: boolean; dialog: boolean }> {
@@ -113,13 +112,13 @@ async function horizontalOverflow(page: Page): Promise<{ page: boolean; dialog: 
   });
 }
 
-function expectGoogleRedirect(authorize: string[], google: string[]) {
+function expectGoogleRedirect(authorize: string[], google: string[], baseURL: string) {
   expect(authorize.length, "the browser went to Supabase Auth").toBeGreaterThan(0);
   const start = new URL(authorize.at(-1)!);
   expect(start.searchParams.get("provider")).toBe("google");
   expect(start.searchParams.get("code_challenge")).toBeTruthy();
   expect(start.searchParams.get("code_challenge_method")?.toLowerCase()).toBe("s256");
-  expect(start.searchParams.get("redirect_to")).toBe(`${BASE_URL}/auth/confirm`);
+  expect(start.searchParams.get("redirect_to")).toBe(`${baseURL}/auth/confirm`);
   expect(google.length, "Supabase Auth sent the browser on to Google").toBeGreaterThan(0);
   const consent = new URL(google.at(-1)!);
   expect(consent.searchParams.get("redirect_uri")).toBe(`${SUPABASE_ORIGIN}/auth/v1/callback`);
@@ -144,7 +143,7 @@ test.afterAll(async () => {
   for (const user of users) await admin.auth.admin.deleteUser(user.id).catch(() => undefined);
 });
 
-test("S01 Continue with Google starts PKCE through Supabase Auth and remembers the return path", async ({ page }) => {
+test("S01 Continue with Google starts PKCE through Supabase Auth and remembers the return path", async ({ page }, testInfo) => {
   const { authorize, google } = await stubGoogle(page);
   await page.goto("/sign-in?returnTo=%2Fprojects");
   await page.waitForLoadState("networkidle");
@@ -155,7 +154,7 @@ test("S01 Continue with Google starts PKCE through Supabase Auth and remembers t
 
   await page.getByRole("button", { name: "Continue with Google" }).click();
   await expect(page.getByText("Google stub")).toBeVisible();
-  expectGoogleRedirect(authorize, google);
+  expectGoogleRedirect(authorize, google, String(testInfo.project.use.baseURL));
 
   // `next start` runs as production, so the flow cookies are Secure; a URL filter of http://… would hide them, while
   // Chrome still sends Secure cookies to 127.0.0.1.
@@ -191,7 +190,7 @@ test("a cancelled Google sign-in returns to S01 with a neutral notice and no pro
 for (const width of [360, 1440]) {
   for (const theme of ["light", "dark"] as const) {
     test(`S01 with Google at ${width}px in ${theme}: no overflow, Axe clean`, async ({ page }, testInfo) => {
-      await setTheme(page, theme);
+      await setTheme(page, theme, String(testInfo.project.use.baseURL));
       await page.setViewportSize({ width, height: 900 });
       await page.goto("/sign-in");
       await page.waitForLoadState("networkidle");
@@ -207,7 +206,7 @@ for (const width of [360, 1440]) {
 }
 
 test("onboarding fills the display name from Google and saves nothing until the user does", async ({ page, browser }, testInfo) => {
-  const { user, cookies } = await sessionFor(browser, "onboarding", false, /\/onboarding\/import$/);
+  const { user, cookies } = await sessionFor(browser, "onboarding", false, /\/onboarding\/import$/, String(testInfo.project.use.baseURL));
   await page.context().addCookies(cookies);
   await page.goto("/settings/profile");
   const name = page.getByLabel("Display name");
@@ -220,7 +219,8 @@ test("onboarding fills the display name from Google and saves nothing until the 
 });
 
 test("S12 asks a Google-only account to confirm with Google, binds the intent to the user, and leaves for Google", async ({ page, browser }, testInfo) => {
-  const { user, cookies } = await sessionFor(browser, "delete", true, /\/dashboard$/);
+  const baseURL = String(testInfo.project.use.baseURL);
+  const { user, cookies } = await sessionFor(browser, "delete", true, /\/dashboard$/, baseURL);
   await page.context().addCookies(cookies);
   const { authorize, google } = await stubGoogle(page);
   await page.goto("/settings/profile?reauth=delete-account");
@@ -249,7 +249,7 @@ test("S12 asks a Google-only account to confirm with Google, binds the intent to
   await expect(confirm).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(page.getByText("Google stub")).toBeVisible();
-  const { consent } = expectGoogleRedirect(authorize, google);
+  const { consent } = expectGoogleRedirect(authorize, google, baseURL);
   expect(consent.searchParams.get("prompt")).toBe("select_account");
 
   const intent = (await page.context().cookies()).find((cookie) => cookie.name === "wp-reauth");
@@ -261,9 +261,10 @@ test("S12 asks a Google-only account to confirm with Google, binds the intent to
 for (const width of [360, 1440]) {
   for (const theme of ["light", "dark"] as const) {
     test(`S12 Google dialog at ${width}px in ${theme}: no overflow, Axe clean`, async ({ page, browser }, testInfo) => {
-      const { cookies } = await sessionFor(browser, "delete", true, /\/dashboard$/);
+      const baseURL = String(testInfo.project.use.baseURL);
+      const { cookies } = await sessionFor(browser, "delete", true, /\/dashboard$/, baseURL);
       await page.context().addCookies(cookies);
-      await setTheme(page, theme);
+      await setTheme(page, theme, baseURL);
       await page.setViewportSize({ width, height: 900 });
       await page.goto("/settings/profile");
       await page.waitForLoadState("networkidle");
@@ -280,9 +281,10 @@ for (const width of [360, 1440]) {
 for (const width of [360, 1440]) {
   for (const theme of ["light", "dark"] as const) {
     test(`S12 switched notice at ${width}px in ${theme}: current email, closed dialog, Axe clean`, async ({ page, browser }, testInfo) => {
-      const { user, cookies } = await sessionFor(browser, "delete", true, /\/dashboard$/);
+      const baseURL = String(testInfo.project.use.baseURL);
+      const { user, cookies } = await sessionFor(browser, "delete", true, /\/dashboard$/, baseURL);
       await page.context().addCookies(cookies);
-      await setTheme(page, theme);
+      await setTheme(page, theme, baseURL);
       await page.setViewportSize({ width, height: 900 });
       for (const locale of ["en", "id"] as const) {
         const updated = await admin.from("profiles").update({ locale }).eq("id", user.id);

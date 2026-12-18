@@ -12,7 +12,6 @@ import { drainExportWorker, requireRealRenderer } from "./helpers/export-worker"
 // Gate M4 (docs/verification/M4-gate-review-plan.md, Fase 3): one graduate runs F07 through the browser against local
 // Supabase, private Storage and the real Chromium PDF renderer. Only account creation, worker drains and clock moves
 // bypass the UI. The web server and the journey run without any AI configuration.
-const ORIGIN = "http://127.0.0.1:3016";
 const BUCKET = "workpulse-private";
 const CONTAINER = process.env["WORKPULSE_TEST_DB_CONTAINER"] ?? "supabase_db_WorkPulse";
 const AI_CLAIM = /analy[sz]|menganalisis|AI suggestion|saran AI/i;
@@ -559,7 +558,8 @@ test("M4 journey (F07): career data → S04/S08 → S13 → S14 → real PDF, ov
     expect(sha256(await storedBytes(pdf1Row!.id))).toBe(pdf1Hash);
 
     // 10. Isolation: account B cannot see, query, sign or download anything of A through pages, routes, the API or Storage.
-    const context = await browser.newContext({ baseURL: ORIGIN });
+    const baseURL = String(testInfo.project.use.baseURL);
+    const context = await browser.newContext({ baseURL });
     const otherPage = await context.newPage();
     const ownerExportId = afterRegenerate[0]!.id;
     const ownerKey = objectKeyOf(ownerExportId);
@@ -573,7 +573,7 @@ test("M4 journey (F07): career data → S04/S08 → S13 → S14 → real PDF, ov
         for (const secret of secrets) expect(body.includes(secret), `${route} must not reveal ${secret}`).toBe(false);
       }
       const answers = await Promise.all([ownerExportId, randomUUID(), "not-a-uuid"].map(async (id) => {
-        const response = await otherPage.request.get(`${ORIGIN}/api/cv/exports/${id}`);
+        const response = await otherPage.request.get(`/api/cv/exports/${id}`);
         return { status: response.status(), body: await response.json() as Record<string, unknown> };
       }));
       for (const answer of answers) {
@@ -602,7 +602,7 @@ test("M4 journey (F07): career data → S04/S08 → S13 → S14 → real PDF, ov
     await expect(page.getByTestId("cv-pdf-canvas")).toHaveAttribute("data-rendered", /^\d+$/, { timeout: 30_000 });
     await snapshot(page, testInfo, "s14-succeeded-final");
     await page.setViewportSize({ width: 360, height: 800 });
-    await page.context().addCookies([{ name: "wp-theme", value: "dark", url: ORIGIN }]);
+    await page.context().addCookies([{ name: "wp-theme", value: "dark", url: baseURL }]);
     for (const [label, route] of [["s13", "/cv"], ["s14", "/cv/preview"]] as const) {
       await page.goto(route);
       await expect(page.locator("h1").first()).toBeVisible();

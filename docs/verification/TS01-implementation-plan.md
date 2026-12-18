@@ -211,17 +211,17 @@ Seluruh assertion perilaku domain dan SSR komponen dipertahankan; hanya kode yan
 
 Tujuan fase ini adalah menyatukan runner terlebih dahulu dan membuktikan **semua test yang ada tetap hijau** sebelum satu pun test digabung atau dipangkas.
 
-- [ ] Buat `vitest.storybook.config.ts` untuk project Storybook browser, dan perbarui `vitest.config.ts` menjadi multi-project (`unit` tanpa `maxWorkers: 1`, `integration`, `pdf`, `perf`, `live`). Hapus `vitest.{integration,live,pdf,perf}.config.ts`.
-- [ ] Perbarui 14 file E2E yang masih menyimpan literal `http://127.0.0.1:30xx` agar membaca `testInfo.project.use.baseURL` (atau origin dari `baseURL`).
-- [ ] Tulis `playwright.config.ts` baru dengan 6 project (`smoke`, `core`, `assisted`, `cv`, `account`, `release`), perintah lintas-platform `node node_modules/next/dist/bin/next`, dukungan `WORKPULSE_E2E_SKIP_BUILD=1`, dan filter universal `buildCleanWebEnv`. Tulis `playwright.google.config.ts` tipis untuk `auth-google.spec.ts`. Hapus ke-20 file `playwright.<fitur>.config.ts` lainnya.
-- [ ] Pindahkan `tests/unit/release-docs.test.ts` ke `tests/ops/verify-release-docs.ts` (script Node mandiri dengan assertion setara yang keluar `0` saat valid dan `1` saat gagal).
-- [ ] Perbarui `scripts` di `package.json` sesuai Spec §4 dan perbarui `.github/workflows/ci.yml` (hapus instalasi Chromium ganda & filter `release_docs` di `checks`; jalankan `account-deletion` lalu `pnpm test:integration:ci` di `database`).
-- [ ] Verifikasi:
+- [x] Buat `vitest.storybook.config.ts` untuk project Storybook browser, dan perbarui `vitest.config.ts` menjadi multi-project (`unit` tanpa `maxWorkers: 1`, `integration`, `pdf`, `perf`, `live`). Hapus `vitest.{integration,live,pdf,perf}.config.ts`.
+- [x] Perbarui 14 file E2E yang masih menyimpan literal `http://127.0.0.1:30xx` agar membaca `testInfo.project.use.baseURL` (atau origin dari `baseURL`).
+- [x] Tulis `playwright.config.ts` baru dengan 6 project (`smoke`, `core`, `assisted`, `cv`, `account`, `release`), perintah lintas-platform `node node_modules/next/dist/bin/next`, dukungan `WORKPULSE_E2E_SKIP_BUILD=1`, dan filter universal `buildCleanWebEnv`. Tulis `playwright.google.config.ts` tipis untuk `auth-google.spec.ts`. Hapus ke-20 file `playwright.<fitur>.config.ts` lainnya.
+- [x] Pindahkan `tests/unit/release-docs.test.ts` ke `tests/ops/verify-release-docs.ts` (script Node mandiri dengan assertion setara yang keluar `0` saat valid dan `1` saat gagal).
+- [x] Perbarui `scripts` di `package.json` sesuai Spec §4 dan perbarui `.github/workflows/ci.yml` (hapus instalasi Chromium ganda & filter `release_docs` di `checks`; jalankan `account-deletion` lalu `pnpm test:integration:ci` di `database`).
+- [x] Verifikasi:
   - `pnpm lint`, `pnpm typecheck`, `pnpm worker:check` exit `0`
   - `pnpm test` (ukur kecepatan multi-core tanpa Chromium!), `pnpm test:storybook`, dan `pnpm ops:verify-docs` exit `0`
   - `pnpm test:e2e:build`, lalu jalankan `WORKPULSE_E2E_SKIP_BUILD=1` pada `pnpm test:e2e` (`smoke`), satu spec `core` (`app-frame.spec.ts`), dan `pnpm test:e2e:auth-google` — pastikan tidak ada `next build` ulang dan semua lulus
   - `pnpm test:integration:release` dan `pnpm test:pdf` lulus melalui `--project integration` dan `--project pdf`
-- [ ] Kembalikan screenshot lama bila ada yang tersentuh, tulis receipt `docs/verification/TS01-phase1-runners-ci.md`, lalu commit.
+- [x] Kembalikan screenshot lama bila ada yang tersentuh, tulis receipt `docs/verification/TS01-phase1-runners-ci.md`, lalu commit.
 
 ### Fase 2 — Pembersihan Anti-Pattern & Konsolidasi Unit Suite (`158 → ~42 File`)
 
