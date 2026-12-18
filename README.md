@@ -58,12 +58,12 @@ then removes them in `finally`; run it against the local stack only.
 | `pnpm test:ai:live` | Opt-in live smoke against the configured OpenAI-compatible endpoint (`tests/live/openai-smoke.test.ts`); skipped unless `WORKPULSE_AI_LIVE=1` and `.env.ai.local` is configured |
 | `pnpm test:e2e:build` | Single production `next build`; set `WORKPULSE_E2E_SKIP_BUILD=1` afterwards to run multiple Playwright projects without rebuilding |
 | `pnpm test:e2e` | Playwright `smoke` project on `playwright.config.ts` (default port `3100`) |
-| `pnpm test:e2e:core` | Playwright `core` project: auth/profile, app shell UI, manual capture/journey without AI, activity, projects, achievements |
-| `pnpm test:e2e:assisted` | Playwright `assisted` project: evidence upload/scan, AI consent/review, CV import, and S03 import review (ClamAV + `.env.local` + `SUPABASE_SECRET_KEY`) |
+| `pnpm test:e2e:core` | Playwright `core` project: auth/profile, app shell UI, activity, projects, achievements, dashboard/timeline, and evidence upload/scan (`workpulse-t10-clamav`) |
+| `pnpm test:e2e:assisted` | Playwright `assisted` project: AI consent/review, CV import onboarding, and S03 import review (`workpulse-t10-clamav` + `.env.local` + `SUPABASE_SECRET_KEY`) |
 | `pnpm test:e2e:cv` | Playwright `cv` project: S13 CV builder, freshness review, and S14 preview/PDF export with `workpulse-t21-pdf` |
-| `pnpm test:e2e:account` | Playwright `account` project: S12 account deletion, two-session revocation, worker drain, and re-registration |
-| `pnpm test:e2e:release` | Playwright `release` project: S01–S14 a11y (360/1440 px, light/dark, 200% text, ARIA snapshots), T27/T31 mobile bar, T30 motion/loading (`page.clock`), T32 landing/legal (`WORKPULSE_WRITE_SHOTS=1` / `T32_WRITE_SCREENSHOTS=1` opt-in for screenshot writes) |
-| `pnpm test:e2e:auth-google` | T29 Google sign-in project via `playwright.google.config.ts` (default port `3016`, `WORKPULSE_AUTH_GOOGLE_ENABLED=true`, Google stubbed cleanly) |
+| `pnpm test:e2e:account` | Playwright `account` project: S12 account deletion, non-AI manual journey (`F02–F06`), and M5 pilot readiness journey (`workers/run.ts --once`) |
+| `pnpm test:e2e:release` | Playwright `release` project: S01–S14 a11y with `workpulse-t21-pdf` (360/1440 px, light/dark, 200% text, ARIA snapshots), T27/T31 mobile bar, T30 motion/loading (`page.clock`), T32 landing/legal (`WORKPULSE_WRITE_SHOTS=1` / `T32_WRITE_SCREENSHOTS=1` opt-in for screenshot writes) |
+| `pnpm test:e2e:auth-google` | T29 Google sign-in project via `playwright.google.config.ts` (default port `3101`, `WORKPULSE_AUTH_GOOGLE_ENABLED=true`, Google stubbed cleanly) |
 | `pnpm ops:verify-docs` | Verifies release runbook and production checklist invariants (`tests/ops/verify-release-docs.ts`) |
 | `pnpm ops:check` | One pass over `get_operational_health()` with the service role (`exit 0` ok, `2` alert, `1` error) |
 | `pnpm worker:check` | Reports registered worker jobs and exits `0` |

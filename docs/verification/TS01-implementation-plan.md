@@ -272,13 +272,13 @@ Tujuan fase ini adalah menyatukan runner terlebih dahulu dan membuktikan **semua
 - [x] Verifikasi `git diff origin/main -- src/ workers/ supabase/ tests/pdf/ tests/perf/ tests/live/` tetap **kosong** (`0` perubahan).
 - [x] Perbarui tabel *Quality gates* dan petunjuk menjalankan test di `README.md`, serta bagian *Verifikasi* di `AGENTS.md` dan `docs/AGENTS.md` (pastikan `AGENTS.md` dan `docs/AGENTS.md` identik byte-for-byte!). Jalankan ulang `pnpm ops:verify-docs` untuk memastikan tidak ada referensi script basi di runbook bila ada yang terkait.
 - [x] Tulis receipt `docs/verification/TS01-phase5-full-regression.md` berisi tabel perbandingan kuantitatif lengkap **Baseline Fase 0 vs Hasil Akhir Fase 5** (file, baris, jumlah script, waktu `pnpm test`, waktu `integration`, waktu `e2e:release`, waktu total). Commit.
-- [ ] **STOP: Minta Gate Review read-only (§9). Jangan menulis Fase 6 atau mengklaim `TS01` DONE sebelum Gate Review lulus.**
+- [x] **STOP: Minta Gate Review read-only (§9). Jangan menulis Fase 6 atau mengklaim `TS01` DONE sebelum Gate Review lulus.**
 
 ### Fase 6 — Draft Decision & Ringkasan Verifikasi (Setelah Gate Review PASS)
 
-- [ ] Cek nomor decision terakhir di `docs/decisions/` (perkiraan `0045-ts01-test-suite-slimming.md`), tulis kontrak pembagian invariant 4-lapisan (§2 Spec), konsolidasi runner Vitest/Playwright, pemisahan Storybook & `ops:verify-docs`, serta hasil penghematan aktual.
-- [ ] Tulis ringkasan bukti acceptance di `docs/verification/TS01-test-suite-slimming.md` (tanpa mengedit bagian otoritatif `docs/IMPLEMENTATION_STATUS.md` kecuali diminta pemilik produk/reviewer).
-- [ ] Commit dokumen closeout.
+- [x] Cek nomor decision terakhir di `docs/decisions/` (perkiraan `0045-ts01-test-suite-slimming.md`), tulis kontrak pembagian invariant 4-lapisan (§2 Spec), konsolidasi runner Vitest/Playwright, pemisahan Storybook & `ops:verify-docs`, serta hasil penghematan aktual.
+- [x] Tulis ringkasan bukti acceptance di `docs/verification/TS01-test-suite-slimming.md` (tanpa mengedit bagian otoritatif `docs/IMPLEMENTATION_STATUS.md` kecuali diminta pemilik produk/reviewer).
+- [x] Commit dokumen closeout.
 
 ---
 
@@ -343,14 +343,14 @@ Berhenti seketika dan laporkan ke pemilik produk (jangan berimprovisasi) apabila
 
 Reviewer memeriksa di checkout/worktree bersih setelah Fase 5 tanpa mengedit file:
 
-- [ ] Receipt `TS01-phase0` sampai `TS01-phase5` lengkap dengan angka test dan durasi nyata (bukan estimasi).
-- [ ] `git diff origin/main -- src/ workers/ supabase/ tests/pdf/ tests/perf/ tests/live/` menghasilkan **0 baris**.
-- [ ] `AGENTS.md` dan `docs/AGENTS.md` identik (`git diff --no-index AGENTS.md docs/AGENTS.md`).
-- [ ] Hanya ada maksimal 4 file config runner (+ `vitest.shims.d.ts`) di root; tidak ada `next.CMD`, path backslash Windows, atau port `127.0.0.1:30xx` hardcoded di `tests/e2e/`.
-- [ ] Audit selisih test unit (Fase 2), E2E (Fase 3), dan integration (Fase 4): pastikan tidak ada invariant keamanan/domain di luar daftar pemangkasan §3 yang ikut terhapus (khususnya: penjaga non-AI manual journey, mismatch timezone `Pago_Pago`/`Kiritimati`, race multi-koneksi CV/import/achievement/quota, sentinel redaction di error & log, serta `release-ownership.test.ts`).
-- [ ] Jalankan ulang mandiri: `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm test:storybook`, `pnpm ops:verify-docs`, `pnpm db:test`, `pnpm test:integration:release`, `pnpm test:e2e:release`, dan `pnpm ops:check`.
-- [ ] Pastikan `git status --short` tetap bersih setelah `pnpm test:e2e:release` selesai.
-- [ ] Berikan temuan P0–P3 dan verdict (`PASS` bila tanpa P0–P2).
+- [x] Receipt `TS01-phase0` sampai `TS01-phase5` lengkap dengan angka test dan durasi nyata (bukan estimasi).
+- [x] `git diff origin/main -- src/ workers/ supabase/ tests/pdf/ tests/perf/ tests/live/` menghasilkan **0 baris**.
+- [x] `AGENTS.md` dan `docs/AGENTS.md` identik (`git diff --no-index AGENTS.md docs/AGENTS.md`).
+- [x] Hanya ada maksimal 4 file config runner (+ `vitest.shims.d.ts`) di root; tidak ada `next.CMD`, path backslash Windows, atau port `127.0.0.1:30xx` hardcoded di `tests/e2e/`.
+- [x] Audit selisih test unit (Fase 2), E2E (Fase 3), dan integration (Fase 4): pastikan tidak ada invariant keamanan/domain di luar daftar pemangkasan §3 yang ikut terhapus (khususnya: penjaga non-AI manual journey, mismatch timezone `Pago_Pago`/`Kiritimati`, race multi-koneksi CV/import/achievement/quota, sentinel redaction di error & log, serta `release-ownership.test.ts`).
+- [x] Jalankan ulang mandiri: `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm test:storybook`, `pnpm ops:verify-docs`, `pnpm db:test`, `pnpm test:integration:release`, `pnpm test:e2e:release`, dan `pnpm ops:check`.
+- [x] Pastikan `git status --short` tetap bersih setelah `pnpm test:e2e:release` selesai.
+- [x] Berikan temuan P0–P3 dan verdict (`PASS` bila tanpa P0–P2).
 
 ---
 

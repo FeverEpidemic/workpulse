@@ -11,7 +11,7 @@
 
 | Layer / Lokasi | File (Awal → Akhir) | Baris Non-Kosong | Baris Total (`wc -l`) | Catatan |
 | --- | ---: | ---: | ---: | --- |
-| `playwright*.config.ts` (root) | 22 → **2** (**-90,9%**) | 690 → **135** | 742 → **144** | Lintas platform (`node node_modules/next/dist/bin/next`), port `3100`/`3016`, `WORKPULSE_E2E_SKIP_BUILD=1` |
+| `playwright*.config.ts` (root) | 22 → **2** (**-90,9%**) | 690 → **135** | 742 → **144** | Lintas platform (`node node_modules/next/dist/bin/next`), port `3100`/`3101`, `WORKPULSE_E2E_SKIP_BUILD=1` |
 | `vitest*.config.ts` + `vitest.shims.d.ts` | 6 → **3** (**-50,0%**) | 129 → **117** | 138 → **122** | `vitest.config.ts` (`projects`), `vitest.storybook.config.ts`, `vitest.shims.d.ts` |
 | `tests/unit/**` | 158 → **42** (**-73,4%**) | 14.347 → **13.177** | 16.322 → **14.853** | 38 file test + 4 helper/fixture; `readFileSync` hanya di `theme.test.ts` & `ops.test.ts`; 1.257 test berjalan paralel multi-core tanpa browser |
 | `tests/integration/**` | 35 → **24** (**-31,4%**) | 11.475 → **10.418** | 12.784 → **11.603** | 22 file test (`266` executed tests) + 2 helper (`support/harness.ts`, `openai-stub.ts`); semua race `Promise.all`/`allSettled`, redaction, dan katalog tetap utuh |
