@@ -23,7 +23,7 @@ import { createSupabaseExportWorkerGateway } from "../../workers/supabase-export
 import {
   createAccount, deleteThroughService, getAdmin, getAdminConfig, getPublicConfig, profileExists, receipt, required,
   runUntilCompleted, setupHarness, sql, teardownHarness, type Account,
-} from "./account-deletion-support";
+} from "./support/harness";
 
 const SENTINEL = `WP-PRIVATE-T24-SENTINEL-${randomUUID()}`;
 const LONG = 240_000;

@@ -79,7 +79,7 @@ function DateFields({ record, prefix, formId, label, locale, state }: { record?:
           <label className="text-xs font-medium">
             {t(locale, "profile.month")}
             <select className="field-input mt-1" name={`${prefix}_month`} defaultValue={month} aria-label={`${label}: ${t(locale, "profile.month")}`} {...fieldErrorControlProps(state, `${prefix}_month`, monthErrorId, [helpId])}>
-              <option value="">—</option>
+              <option value="">{t(locale, "profile.selectMonth")}</option>
               {monthOptions(locale).map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
             </select>
           </label>
@@ -89,7 +89,7 @@ function DateFields({ record, prefix, formId, label, locale, state }: { record?:
           <label className="text-xs font-medium">
             {t(locale, "profile.day")}
             <select className="field-input mt-1" name={`${prefix}_day`} defaultValue={day} aria-label={`${label}: ${t(locale, "profile.day")}`} {...fieldErrorControlProps(state, `${prefix}_day`, dayErrorId, [helpId])}>
-              <option value="">—</option>
+              <option value="">{t(locale, "profile.selectDay")}</option>
               {DAY_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
             </select>
           </label>

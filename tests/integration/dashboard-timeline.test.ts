@@ -1,7 +1,6 @@
-import { randomBytes, randomUUID } from "node:crypto";
-import { existsSync } from "node:fs";
+import { randomUUID } from "node:crypto";
 
-import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { createClient } from "@supabase/supabase-js";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { createAchievementService } from "@/features/achievement/achievement-service";
@@ -13,9 +12,8 @@ import { dashboardLinks } from "@/domain/dashboard/links";
 import { readAchievementQuery } from "@/domain/routes/achievement-filters";
 import { readProjectQuery } from "@/domain/routes/project-filters";
 import type { Database } from "@/server/supabase/database.types";
-import { getSupabaseAdminConfig, getSupabasePublicConfig } from "@/server/supabase/config";
+import { createAccount as baseCreateAccount, getAdmin, getPublicConfig, required, setupHarness, teardownHarness, type Client } from "./support/harness";
 
-type Client = SupabaseClient<Database>;
 type Account = { id: string; client: Client };
 type EvidenceReceipt = { id: string; revision: number; scan_job_id: string | null };
 type RpcResult<T> = { data: T; error: { message: string } | null };
@@ -24,8 +22,7 @@ type ProjectService = ReturnType<typeof createProjectService>;
 type ActivityService = ReturnType<typeof createActivityService>;
 
 let admin: Client;
-let publicConfig: NonNullable<ReturnType<typeof getSupabasePublicConfig>>;
-const createdUserIds: string[] = [];
+let publicConfig: ReturnType<typeof getPublicConfig>;
 let accountA: Account;
 let accountB: Account;
 let accountC: Account;
@@ -44,11 +41,6 @@ let ownerAAchievements: Record<string, string> = {};
 let ownerAActivities: string[] = [];
 let paginationSkillId = "";
 
-function required<T>(value: T | null | undefined, error: unknown, label: string): T {
-  if (error || value === null || value === undefined) throw new Error(`Dashboard and Timeline integration setup failed: ${label}`);
-  return value;
-}
-
 async function rawRpc<T>(name: string, args: Record<string, unknown>): Promise<RpcResult<T>> {
   const client = admin as unknown as { rpc: (functionName: string, rpcArgs: Record<string, unknown>) => Promise<{ data: unknown; error: unknown }> };
   const result = await client.rpc(name, args);
@@ -56,17 +48,8 @@ async function rawRpc<T>(name: string, args: Record<string, unknown>): Promise<R
 }
 
 async function createAccount(label: string): Promise<Account> {
-  const email = `${label}-${randomUUID()}@workpulse.test`;
-  const password = randomBytes(18).toString("base64url") + "Aa1!";
-  const created = await admin.auth.admin.createUser({ email, password, email_confirm: true });
-  const id = required(created.data.user?.id, created.error, `${label} account`);
-  createdUserIds.push(id);
-  const client = createClient<Database>(publicConfig.url, publicConfig.publishableKey, {
-    auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false },
-  });
-  const signedIn = await client.auth.signInWithPassword({ email, password });
-  required(signedIn.data.user, signedIn.error, `${label} sign-in`);
-  return { id, client };
+  const acc = await baseCreateAccount(label, { onboard: false, prefix: "dt" });
+  return { id: acc.id, client: acc.client };
 }
 
 async function createProject(
@@ -207,13 +190,9 @@ async function insertExperience(userId: string, input: {
 
 describe("local T12 Dashboard and Timeline integration", () => {
   beforeAll(async () => {
-    if (existsSync(".env.local")) process.loadEnvFile(".env.local");
-    const adminConfig = getSupabaseAdminConfig();
-    publicConfig = required(getSupabasePublicConfig(), null, "public Supabase config");
-    if (!adminConfig) throw new Error("Local Supabase admin config required");
-    admin = createClient<Database>(adminConfig.url, adminConfig.secretKey, {
-      auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false },
-    });
+    setupHarness();
+    admin = getAdmin();
+    publicConfig = getPublicConfig();
 
     accountA = await createAccount("dashboard-owner-a");
     accountB = await createAccount("dashboard-owner-b");
@@ -410,12 +389,7 @@ describe("local T12 Dashboard and Timeline integration", () => {
     paginationSkillId = required(skills.data?.id, skills.error, "pagination skill");
   }, 120_000);
 
-  afterAll(async () => {
-    await accountA?.client.auth.signOut();
-    await accountB?.client.auth.signOut();
-    await accountC?.client.auth.signOut();
-    for (const userId of createdUserIds) await admin?.auth.admin.deleteUser(userId);
-  }, 120_000);
+  afterAll(() => teardownHarness(), 120_000);
 
   it("returns owner-scoped Dashboard counts and executes its canonical filter links", async () => {
     async function collectAchievements(filters: Record<string, unknown>) {

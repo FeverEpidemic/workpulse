@@ -3,18 +3,23 @@ import {
   AuthInvalidJwtError,
   AuthRetryableFetchError,
   AuthSessionMissingError,
-  type SupabaseClient,
 } from "@supabase/supabase-js";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
+import {
+  ActivityContextServiceError,
+  activityContextIssueFromError,
+  listActivityContextOptions,
+} from "@/features/activity/activity-context-service";
 import { ActivityServiceError, createActivityService, type ActivityServiceErrorCode } from "@/features/activity/activity-service";
 import type { MessageKey } from "@/i18n/messages";
-import type { Database } from "@/server/supabase/database.types";
+import { createFakeSupabase, type FakeResult, type FakeRow } from "./helpers/fake-supabase";
 
 const ACTOR_ID = "d8edc2e3-618e-4f23-a1de-e9ae18cb9740";
 const ACTIVITY_ID = "69d5940d-288c-4d5b-a9a7-41954870c1b8";
 const OPERATION_KEY = "bb781741-c3ab-4113-a873-ed0282e8311e";
 const PRIVATE_SOURCE = "private-activity-source-9cc0e44d";
+const PRIVATE_PROVIDER_MESSAGE = "provider context failure with private source";
 
 const validInput = {
   operationKey: OPERATION_KEY,
@@ -48,34 +53,28 @@ const rpcReceipt = {
   capture_mode: "note",
 };
 
-interface FakeOptions {
+interface FakeServiceOptions {
   auth?: {
     data: { user: { id: string } | null };
     error: unknown | null;
   };
   authReject?: unknown;
-  rpc?: { data: unknown; error: unknown | null };
-  activity?: unknown | null;
+  rpc?: FakeResult;
+  activity?: FakeRow | null;
 }
 
-function makeService(options: FakeOptions = {}) {
-  const authResult = options.auth ?? { data: { user: { id: ACTOR_ID } }, error: null };
-  const getUser = options.authReject
-    ? vi.fn().mockRejectedValue(options.authReject)
-    : vi.fn().mockResolvedValue(authResult);
-  const rpc = vi.fn().mockResolvedValue(options.rpc ?? { data: [rpcReceipt], error: null });
-  const from = vi.fn(() => ({
-    select: vi.fn().mockReturnThis(),
-    eq: vi.fn().mockReturnThis(),
-    maybeSingle: vi.fn().mockResolvedValue({ data: options.activity ?? liveActivity, error: null }),
-  }));
-  const client = {
-    auth: { getUser },
-    rpc,
-    from,
-  } as unknown as SupabaseClient<Database>;
+function makeService(options: FakeServiceOptions = {}) {
+  const fake = createFakeSupabase({
+    user: options.auth ? options.auth.data.user : { id: ACTOR_ID },
+    authError: options.auth?.error ?? null,
+    authReject: options.authReject,
+    rpc: () => options.rpc ?? { data: [rpcReceipt], error: null },
+    tables: {
+      activities: () => ({ data: options.activity ?? liveActivity, error: null }),
+    },
+  });
 
-  return { service: createActivityService(client), getUser, rpc, from };
+  return { service: createActivityService(fake.client), getUser: fake.getUser, rpc: fake.rpc, from: fake.from };
 }
 
 async function rejectedActivityError(promise: Promise<unknown>): Promise<ActivityServiceError> {
@@ -91,6 +90,38 @@ async function rejectedActivityError(promise: Promise<unknown>): Promise<Activit
 function expectUuid(value: string): void {
   expect(value).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
 }
+
+describe("Activity context error contract", () => {
+  it("maps provider failures once to a safe localized error with a correlation ID", async () => {
+    const fake = createFakeSupabase({
+      tables: {
+        experiences: () => ({ data: null, error: { code: "PGRST000", message: PRIVATE_PROVIDER_MESSAGE } }),
+        projects: () => ({ data: [], error: null }),
+      },
+    });
+    const error = await listActivityContextOptions(fake.client, ACTOR_ID).catch((reason: unknown) => reason);
+
+    expect(error).toBeInstanceOf(ActivityContextServiceError);
+    const contextError = error as ActivityContextServiceError;
+    expect(contextError.code).toBe("UNAVAILABLE");
+    expect(contextError.messageKey).toBe("activity.contextOptionsUnavailable");
+    expectUuid(contextError.correlationId);
+    expect(contextError.message).not.toContain(PRIVATE_PROVIDER_MESSAGE);
+
+    const forwarded = activityContextIssueFromError(contextError);
+    expect(forwarded).toEqual({
+      code: "UNAVAILABLE",
+      messageKey: "activity.contextOptionsUnavailable",
+      correlationId: contextError.correlationId,
+    });
+  });
+
+  it("does not create a second correlation ID when the same error reaches a caller", () => {
+    const error = new ActivityContextServiceError();
+    expect(activityContextIssueFromError(error).correlationId).toBe(error.correlationId);
+    expect(activityContextIssueFromError(error).correlationId).toBe(error.correlationId);
+  });
+});
 
 describe("Activity service contract", () => {
   it("maps a missing session to localized sign-in recovery", async () => {

@@ -37,9 +37,9 @@ export function SkillTags({
     <div className="space-y-2">
       <div className="flex flex-wrap gap-2" aria-live="polite">
         {value.map((name) => (
-          <span key={normalize(name)} className="ui-badge inline-flex items-center gap-2">
+          <span key={normalize(name)} className="ui-badge skill-tag-chip">
             {name}
-            <button type="button" className="font-semibold" onClick={() => onChange(value.filter((item) => item !== name))} aria-label={t(locale, "achievement.removeSkill", { name })}>×</button>
+            <button type="button" className="skill-tag-remove" onClick={() => onChange(value.filter((item) => item !== name))} aria-label={t(locale, "achievement.removeSkill", { name })}>×</button>
           </span>
         ))}
       </div>

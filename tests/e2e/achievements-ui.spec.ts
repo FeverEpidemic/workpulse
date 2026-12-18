@@ -348,7 +348,6 @@ test("manual Achievement lifecycle, source handoff, accessibility, and mobile la
     await signIn(page, user);
     await page.goto("/achievements");
     await expect(page.getByRole("heading", { name: "Achievements", exact: true })).toBeVisible();
-    await expectNoWcagViolations(page, testInfo, "achievement-list");
 
     await createDraft(page);
     await fillConfirmableFields(page, "Manual review achievement");
@@ -418,7 +417,6 @@ test("manual Achievement lifecycle, source handoff, accessibility, and mobile la
     await page.setViewportSize({ width: 360, height: 820 });
     await page.goto("/achievements");
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
-    await expectNoWcagViolations(page, testInfo, "achievement-list-mobile");
   } finally {
     await publicClient.auth.signOut();
     await admin.auth.admin.deleteUser(user.id);

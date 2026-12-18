@@ -69,12 +69,6 @@ export async function ProfileWorkspace({
           <p className="text-sm text-[var(--wp-muted)]">{t(locale, "profile.importCvBody")}</p>
           <Link className="button-secondary inline-flex" href="/onboarding/import">{t(locale, "profile.importCvAction")}</Link>
         </Card>
-        <Card className="space-y-4">
-          <AiConsentCard profile={profile} locale={locale} />
-        </Card>
-        <Card className="space-y-3">
-          <DeleteAccountCard accountEmail={userEmail} locale={locale} reauth={deletionReauth} reauthNotice={reauthNotice} openOnLoad={openDeleteDialog} />
-        </Card>
       </section>
 
       <section className="space-y-4" aria-labelledby="career-records-title">
@@ -100,6 +94,15 @@ export async function ProfileWorkspace({
             locale={locale}
           />
         )}
+      </section>
+
+      <section className="space-y-4" aria-label={t(locale, "account.delete.title")}>
+        <Card className="space-y-4">
+          <AiConsentCard profile={profile} locale={locale} />
+        </Card>
+        <Card className="space-y-3">
+          <DeleteAccountCard accountEmail={userEmail} locale={locale} reauth={deletionReauth} reauthNotice={reauthNotice} openOnLoad={openDeleteDialog} />
+        </Card>
       </section>
     </div>
   );

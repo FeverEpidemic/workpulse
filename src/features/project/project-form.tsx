@@ -16,7 +16,6 @@ import {
 } from "@/components/forms/session-draft";
 import { SubmitButton } from "@/components/forms/submit-button";
 import { Button } from "@/components/ui/button";
-import { Dialog } from "@/components/ui/dialog";
 import { Input, Select, Textarea } from "@/components/ui/field-control";
 import { RevisionConflict } from "@/components/ui/revision-conflict";
 import { clearUnsavedForm, useUnsavedForm } from "@/components/ui/unsaved-changes";
@@ -69,14 +68,14 @@ function DateFields({ prefix, label, date, precision, formId, state, locale }: {
         <label className="date-part-month text-xs font-medium">
           {t(locale, "profile.month")}
           <Select className="mt-1" name={`${prefix}_month`} defaultValue={parts.month} aria-label={`${label}: ${t(locale, "profile.month")}`}>
-            <option value="">—</option>
+            <option value="">{t(locale, "profile.selectMonth")}</option>
             {monthOptions(locale).map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
           </Select>
         </label>
         <label className="date-part-day text-xs font-medium">
           {t(locale, "profile.day")}
           <Select className="mt-1" name={`${prefix}_day`} defaultValue={parts.day} aria-label={`${label}: ${t(locale, "profile.day")}`}>
-            <option value="">—</option>
+            <option value="">{t(locale, "profile.selectDay")}</option>
             {DAY_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
           </Select>
         </label>
@@ -121,9 +120,10 @@ export function ProjectForm({
   const [statusValue, setStatusValue] = useState(project?.status ?? "planned");
   const [currentValue, setCurrentValue] = useState(Boolean(project?.is_current));
   const [experienceValue, setExperienceValue] = useState(project?.experience_id ?? "");
-  const [contextDialogOpen, setContextDialogOpen] = useState(false);
+  const [contextConfirmOpen, setContextConfirmOpen] = useState(false);
   const [expectedRevisionOverride, setExpectedRevisionOverride] = useState<number | null>(null);
   const [draftRevisionState, setDraftRevisionState] = useState<"none" | "same" | "mismatch" | "unknown">("none");
+  const contextConfirmRef = useRef<HTMLElement>(null);
   const projectDraftRestored = useRef(false);
   const draftRestoreAnnounced = useRef(false);
   const projectDraftMetadata = useRef<SessionDraftMetadataState>({ status: "missing" });
@@ -247,32 +247,37 @@ export function ProjectForm({
     onCancel?.();
   }
 
+  function closeContextConfirm() {
+    setContextConfirmOpen(false);
+    window.requestAnimationFrame(() => window.document.getElementById(`${formId}-experience`)?.focus());
+  }
+
   function confirmContextChange() {
     contextConfirmed.current = true;
-    setContextDialogOpen(false);
+    setContextConfirmOpen(false);
     window.requestAnimationFrame(() => formRef.current?.requestSubmit());
   }
 
   return (
-    <>
-      <form
-        ref={formRef}
-        id={formId}
-        action={formAction}
-        className="project-form"
-        onInputCapture={(event) => { ensureProjectDraftMetadata(); onInputCapture(event); unsaved.onInputCapture(event); }}
-        onChangeCapture={(event) => { ensureProjectDraftMetadata(); onChangeCapture(event); unsaved.onChangeCapture(event); }}
-        onSubmitCapture={(event) => {
-          if (restoredDraftMismatch) {
-            event.preventDefault();
-            return;
-          }
-          if (isEditing && linkedActivityCount > 0 && experienceChanged && !contextConfirmed.current) {
-            event.preventDefault();
-            setContextDialogOpen(true);
-          }
-        }}
-      >
+    <form
+      ref={formRef}
+      id={formId}
+      action={formAction}
+      className="project-form"
+      onInputCapture={(event) => { ensureProjectDraftMetadata(); onInputCapture(event); unsaved.onInputCapture(event); }}
+      onChangeCapture={(event) => { ensureProjectDraftMetadata(); onChangeCapture(event); unsaved.onChangeCapture(event); }}
+      onSubmitCapture={(event) => {
+        if (restoredDraftMismatch) {
+          event.preventDefault();
+          return;
+        }
+        if (isEditing && linkedActivityCount > 0 && experienceChanged && !contextConfirmed.current) {
+          event.preventDefault();
+          setContextConfirmOpen(true);
+          window.requestAnimationFrame(() => contextConfirmRef.current?.focus());
+        }
+      }}
+    >
         {project ? <input type="hidden" name="project_id" value={project.id} /> : <input type="hidden" name="operation_key" value={operationKey ?? ""} />}
         {project ? <input type="hidden" name="expected_revision" value={expectedRevision} /> : null}
 
@@ -295,7 +300,17 @@ export function ProjectForm({
           </div>
           <div>
             <label className="field-label" htmlFor={`${formId}-experience`}>{t(locale, "project.experience")}
-              <Select id={`${formId}-experience`} name="experience_id" value={experienceValue} onChange={(event) => { setExperienceValue(event.currentTarget.value); contextConfirmed.current = false; }}>
+              <Select
+                id={`${formId}-experience`}
+                name="experience_id"
+                value={experienceValue}
+                onChange={(event) => {
+                  const next = event.currentTarget.value;
+                  setExperienceValue(next);
+                  contextConfirmed.current = false;
+                  if (!project || (next || null) === project.experience_id) setContextConfirmOpen(false);
+                }}
+              >
                 <option value="">{t(locale, "project.noExperience")}</option>
                 {experiences.map((experience) => <option key={experience.id} value={experience.id}>{experience.role_title} · {experience.organization}</option>)}
               </Select>
@@ -345,6 +360,35 @@ export function ProjectForm({
           </RevisionConflict>
         ) : null}
         {!project && !operationKey ? <p className="field-help" role="status">{t(locale, "project.operationKeyUnavailable")}</p> : null}
+        {contextConfirmOpen ? (
+          <section
+            ref={contextConfirmRef}
+            tabIndex={-1}
+            role="region"
+            aria-labelledby={`${formId}-context-warning-title`}
+            className="ui-message ui-message--warning space-y-3"
+            onKeyDown={(event) => {
+              if (event.key === "Escape") {
+                event.preventDefault();
+                event.stopPropagation();
+                closeContextConfirm();
+              }
+            }}
+          >
+            <p id={`${formId}-context-warning-title`} className="font-semibold">
+              {t(locale, "project.contextWarning", { count: linkedActivityCount })}
+            </p>
+            <p>{t(locale, "project.contextWarningDescription")}</p>
+            <div className="flex flex-wrap gap-2">
+              <Button type="button" variant="secondary" onClick={closeContextConfirm}>
+                {t(locale, "common.cancel")}
+              </Button>
+              <Button type="button" variant="primary" onClick={confirmContextChange}>
+                {t(locale, "project.contextConfirm")}
+              </Button>
+            </div>
+          </section>
+        ) : null}
         <div className="flex flex-wrap gap-2">
           <SubmitButton disabled={(!project && !operationKey) || restoredDraftMismatch} pendingLabel={t(locale, "project.saving")}>
             {project ? t(locale, "project.saveChanges") : t(locale, "project.save")}
@@ -354,13 +398,5 @@ export function ProjectForm({
             : <a className="button-secondary" href={returnTo}>{t(locale, "common.cancel")}</a>}
         </div>
       </form>
-      <Dialog open={contextDialogOpen} onOpenChange={setContextDialogOpen} title={t(locale, "project.contextWarning").replace("{count}", String(linkedActivityCount))} description={t(locale, "project.contextWarningDescription")}>
-        <p className="mt-4 ui-message ui-message--warning">{t(locale, "project.contextWarning", { count: linkedActivityCount })}</p>
-        <div className="ui-dialog-actions">
-          <Button variant="secondary" autoFocus onClick={() => setContextDialogOpen(false)}>{t(locale, "common.cancel")}</Button>
-          <Button variant="primary" onClick={confirmContextChange}>{t(locale, "project.contextConfirm")}</Button>
-        </div>
-      </Dialog>
-    </>
   );
 }

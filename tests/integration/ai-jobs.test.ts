@@ -1,72 +1,37 @@
 import { execFile } from "node:child_process";
-import { randomBytes, randomUUID } from "node:crypto";
-import { existsSync } from "node:fs";
+import { createHash, randomUUID } from "node:crypto";
 import { promisify } from "node:util";
 
-import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { createClient } from "@supabase/supabase-js";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 
 import type { DetectInput } from "@/domain/ai/minimize";
 import { detectResultSchema } from "@/domain/ai/detect-result";
 import { AiServiceError } from "@/features/ai/ai-errors";
-import { createAiJobService } from "@/features/ai/ai-job-service";
-import { createAiConsentService } from "@/features/ai/consent-service";
-import { createAchievementService } from "@/features/achievement/achievement-service";
-import { createActivityService } from "@/features/activity/activity-service";
 import { ExplicitTestFakeAIProvider, type FakeAIScenario } from "@/server/ai/fake-provider";
 import { OpenAIProvider } from "@/server/ai/openai-provider";
 import { UnavailableAIProvider, type AIProvider } from "@/server/ai/provider";
-import { getSupabaseAdminConfig, getSupabasePublicConfig } from "@/server/supabase/config";
+
 import type { Database } from "@/server/supabase/database.types";
 
 import { runAiWorkerOnce, type AiWorkerSummary } from "../../workers/ai-worker.ts";
 import { createSupabaseAiWorkerGateway } from "../../workers/supabase-ai-gateway.ts";
-import { assignAiPlan } from "./ai-usage-support";
+import {
+  assignAiPlan, createAccount, getAdmin, getAdminConfig, getPublicConfig, setupHarness, sql, teardownHarness, untrackUser,
+  type Account, type Client,
+} from "./support/harness";
 import { startOpenAIStub, type OpenAIStub } from "./openai-stub";
 
 const execFileAsync = promisify(execFile);
 const FAKE_KEY = "sk-test-WP-SENTINEL-KEY";
 
-type Account = {
-  id: string;
-  client: SupabaseClient<Database>;
-  activities: ReturnType<typeof createActivityService>;
-  achievements: ReturnType<typeof createAchievementService>;
-  jobs: ReturnType<typeof createAiJobService>;
-  consent: ReturnType<typeof createAiConsentService>;
-};
-
-let admin: SupabaseClient<Database>;
+let admin: Client;
 let adminConfig: { url: string; secretKey: string };
 let gateway: ReturnType<typeof createSupabaseAiWorkerGateway>;
 let ownerA: Account;
 let ownerB: Account;
 let stub: OpenAIStub;
-const users: string[] = [];
-
-async function createAccount(label: string): Promise<Account> {
-  const pub = getSupabasePublicConfig();
-  if (!pub) throw new Error("Local Supabase environment required");
-  const email = `ai-${label}-${randomUUID()}@workpulse.test`;
-  const password = randomBytes(18).toString("base64url") + "Aa1!";
-  const created = await admin.auth.admin.createUser({ email, password, email_confirm: true });
-  if (created.error || !created.data.user) throw new Error("AI fixture creation failed");
-  users.push(created.data.user.id);
-  assignAiPlan(created.data.user.id, "unlimited");
-  const client = createClient<Database>(pub.url, pub.publishableKey, {
-    auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false },
-  });
-  if ((await client.auth.signInWithPassword({ email, password })).error) throw new Error("AI fixture sign-in failed");
-  return {
-    id: created.data.user.id,
-    client,
-    activities: createActivityService(client),
-    achievements: createAchievementService(client),
-    jobs: createAiJobService(client),
-    consent: createAiConsentService(client),
-  };
-}
 
 async function profileRevision(account: Account): Promise<number> {
   const { data, error } = await account.client.from("profiles").select("revision").eq("id", account.id).single();
@@ -141,26 +106,25 @@ async function errorCode(promise: Promise<unknown>): Promise<string> {
   throw new Error("expected AiServiceError");
 }
 
+beforeAll(async () => {
+  setupHarness();
+  admin = getAdmin();
+  adminConfig = getAdminConfig();
+  gateway = createSupabaseAiWorkerGateway(adminConfig);
+  stub = await startOpenAIStub();
+  // Clear any leftover queued jobs from earlier interrupted runs before counting provider calls.
+  await drain(new UnavailableAIProvider());
+});
+
+afterAll(async () => {
+  await stub?.close();
+  await teardownHarness();
+});
+
 describe("T13 durable AI jobs and consent against local PostgreSQL", () => {
   beforeAll(async () => {
-    if (existsSync(".env.local")) process.loadEnvFile(".env.local");
-    const config = getSupabaseAdminConfig();
-    if (!config) throw new Error("Local Supabase environment required");
-    adminConfig = config;
-    admin = createClient<Database>(config.url, config.secretKey, {
-      auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false },
-    });
-    gateway = createSupabaseAiWorkerGateway(config);
-    stub = await startOpenAIStub();
-    // Clear any leftover queued jobs from earlier interrupted runs before counting provider calls.
-    await drain(new UnavailableAIProvider());
-    ownerA = await createAccount("a");
-    ownerB = await createAccount("b");
-  });
-
-  afterAll(async () => {
-    await stub?.close();
-    for (const id of users) await admin.auth.admin.deleteUser(id);
+    ownerA = await createAccount("a", { onboard: false, aiPlan: "unlimited", prefix: "ai" });
+    ownerB = await createAccount("b", { onboard: false, aiPlan: "unlimited", prefix: "ai" });
   });
 
   it("1. without consent nothing is queued and the manual path still confirms", async () => {
@@ -170,10 +134,10 @@ describe("T13 durable AI jobs and consent against local PostgreSQL", () => {
     expect(count).toBe(0);
     expect((await activityRow(ownerA, activity.activityId)).analysis_state).toBe("not_requested");
 
-    const created = await ownerA.achievements.createAchievement({
+    const created = await ownerA.achievements[0]!.createAchievement({
       operationKey: randomUUID(), activityId: activity.activityId, projectId: null, experienceId: null,
     });
-    const confirmed = await ownerA.achievements.saveAchievement({
+    const confirmed = await ownerA.achievements[0]!.saveAchievement({
       achievementId: created.achievementId, expectedRevision: created.revision, action: "confirm",
       changes: {
         title: "Planned workshops", contribution: "Planned 2 workshops", scope: "", outcome: "Workshops scheduled",
@@ -266,7 +230,7 @@ describe("T13 durable AI jobs and consent against local PostgreSQL", () => {
   });
 
   it("7. a deleting account is blocked without a provider call", async () => {
-    const doomed = await createAccount("deleting");
+    const doomed = await createAccount("deleting", { onboard: false, aiPlan: "unlimited", prefix: "ai" });
     await setConsent(doomed, true);
     const activity = await note(doomed, "Closed 7 audits");
     const receipt = await doomed.jobs.requestAnalysis({ activityId: activity.activityId, expectedRevision: 1 });
@@ -402,5 +366,231 @@ describe("T13 durable AI jobs and consent against local PostgreSQL", () => {
     expect(summaries.reduce((total, summary) => total + summary.aiStale, 0)).toBe(1);
     const { data } = await admin.from("ai_jobs").select("id").eq("id", receipt.jobId);
     expect(data).toEqual([]);
+  });
+});
+
+// Decision 0032: per-account AI units (analysis 20/day 200/month, import 3/day 5/month) and a shared daily
+// capacity, charged in the transaction that queues the provider attempt.
+describe("Decision 0032 AI usage limits against local PostgreSQL", () => {
+  const PDF_MIME = "application/pdf";
+  const ANSWER = "The reports went live a week early.";
+
+  const usageAccount = (label: string, plan: "free" | "unlimited" = "free") =>
+    createAccount(label, { onboard: false, consent: true, aiPlan: plan === "unlimited" ? "unlimited" : undefined, prefix: "ai-usage" });
+
+  function setUnits(userId: string, bucket: "analysis" | "import", window: "day" | "month", unitsCount: number): void {
+    const start = window === "day" ? "(now() at time zone 'UTC')::date" : "date_trunc('month', now() at time zone 'UTC')::date";
+    sql(
+      `insert into internal.ai_usage (user_id, bucket, window_kind, window_start, units) values ('${userId}', '${bucket}', '${window}', ${start}, ${unitsCount}) ` +
+      `on conflict (user_id, bucket, window_kind, window_start) do update set units = excluded.units`,
+    );
+  }
+
+  function units(userId: string, bucket: "analysis" | "import", window: "day" | "month"): number {
+    return Number(sql(
+      `select coalesce(sum(units), 0) from internal.ai_usage where user_id = '${userId}' and bucket = '${bucket}' and window_kind = '${window}'`,
+    ));
+  }
+
+  async function jobCount(userId: string, activityId?: string): Promise<number> {
+    let query = admin.from("ai_jobs").select("id", { count: "exact", head: true }).eq("user_id", userId);
+    if (activityId) query = query.eq("activity_id", activityId);
+    const { count } = await query;
+    return count ?? 0;
+  }
+
+  function beginImport(account: Account, key = randomUUID(), name = "cv.pdf") {
+    return account.client.rpc("begin_import_batch", {
+      p_idempotency_key: key, p_filename: name, p_bytes: 64, p_mime_type: PDF_MIME,
+      p_sha256: createHash("sha256").update(key).digest("hex"),
+    });
+  }
+
+  function nextUtcMidnight(): string {
+    const now = new Date();
+    return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1)).toISOString();
+  }
+
+  it("1. the 21st analysis of the day is refused with no job, replays are free, and the manual path still confirms", async () => {
+    const owner = await usageAccount("daily");
+    const first = await note(owner, "Shipped the onboarding checklist to 3 teams.");
+    const second = await note(owner, "Wrote the incident review for the billing outage.");
+    setUnits(owner.id, "analysis", "day", 19);
+
+    const receipt = await owner.jobs.requestAnalysis({ activityId: first.activityId, expectedRevision: 1 });
+    expect(units(owner.id, "analysis", "day")).toBe(20);
+    expect(units(owner.id, "analysis", "month")).toBe(1);
+
+    expect(await errorCode(owner.jobs.requestAnalysis({ activityId: second.activityId, expectedRevision: 1 }))).toBe("QUOTA_EXCEEDED");
+    expect(await jobCount(owner.id, second.activityId)).toBe(0);
+    expect((await owner.activities.getActivity(second.activityId)).activity.analysis_state).toBe("not_requested");
+    expect(units(owner.id, "analysis", "day")).toBe(20);
+
+    const replay = await owner.jobs.requestAnalysis({ activityId: first.activityId, expectedRevision: 1 });
+    expect(replay.jobId).toBe(receipt.jobId);
+    expect(units(owner.id, "analysis", "day")).toBe(20);
+
+    const usage = await owner.aiUsage.getUsage();
+    expect(usage.analysis).toMatchObject({ dayUsed: 20, dayLimit: 20, monthLimit: 200, limitReason: "daily" });
+    expect(new Date(usage.analysis.resetsAt!).toISOString()).toBe(nextUtcMidnight());
+    expect(usage.import).toMatchObject({ dayUsed: 0, dayLimit: 3, monthLimit: 5, limitReason: null, resetsAt: null });
+
+    const view = await owner.aiReview.getAnalysisView(second.activityId);
+    expect(view.usage?.limitReason).toBe("daily");
+
+    const created = await owner.achievements[0]!.createAchievement({
+      operationKey: randomUUID(), activityId: second.activityId, projectId: null, experienceId: null,
+    });
+    const confirmed = await owner.achievements[0]!.saveAchievement({
+      achievementId: created.achievementId, expectedRevision: created.revision, action: "confirm",
+      changes: {
+        title: "Incident review", contribution: "Wrote the incident review", scope: "", outcome: "Review published",
+        cvBullet: "Wrote the billing outage incident review", achievedOn: "2026-10-18", metrics: [],
+      },
+      skillNames: [],
+    });
+    expect(confirmed.status).toBe("confirmed");
+  });
+
+  it("2. concurrent requests at the boundary never overshoot the limit", async () => {
+    const owner = await usageAccount("race");
+    const notes = await Promise.all(Array.from({ length: 6 }, (_, n) => note(owner, `Race note ${n}: closed 2 support tickets.`)));
+    setUnits(owner.id, "analysis", "day", 18);
+
+    const results = await Promise.allSettled(notes.map((activity) =>
+      owner.jobs.requestAnalysis({ activityId: activity.activityId, expectedRevision: 1 })));
+    const accepted = results.filter((result) => result.status === "fulfilled");
+    const refused = results.filter((result): result is PromiseRejectedResult => result.status === "rejected");
+    expect(accepted).toHaveLength(2);
+    expect(refused.map((result) => (result.reason as AiServiceError).code)).toEqual(Array(4).fill("QUOTA_EXCEEDED"));
+    expect(units(owner.id, "analysis", "day")).toBe(20);
+    expect(await jobCount(owner.id)).toBe(2);
+  });
+
+  it("3. the monthly window blocks even with daily units left and resets on the first of next month", async () => {
+    const owner = await usageAccount("monthly");
+    const activity = await note(owner, "Mentored 2 new analysts through their first close.");
+    setUnits(owner.id, "analysis", "month", 200);
+
+    expect(await errorCode(owner.jobs.requestAnalysis({ activityId: activity.activityId, expectedRevision: 1 }))).toBe("QUOTA_EXCEEDED");
+    expect(units(owner.id, "analysis", "day")).toBe(0);
+    const usage = await owner.aiUsage.getUsage();
+    expect(usage.analysis.limitReason).toBe("monthly");
+    const now = new Date();
+    expect(new Date(usage.analysis.resetsAt!).toISOString())
+      .toBe(new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1)).toISOString());
+  });
+
+  it("4. an explicit retry is charged; at the limit it is refused and the job stays failed", async () => {
+    const owner = await usageAccount("retry");
+    const activity = await note(owner, "Rebuilt the weekly KPI sheet in 2 days.");
+    const job = await owner.jobs.requestAnalysis({ activityId: activity.activityId, expectedRevision: 1 });
+    await drain(new UnavailableAIProvider());
+    const { data: failed } = await admin.from("ai_jobs").select("status").eq("id", job.jobId).single();
+    expect(failed?.status).toBe("failed");
+
+    setUnits(owner.id, "analysis", "day", 20);
+    expect(await errorCode(owner.jobs.retryJob({ jobId: job.jobId }))).toBe("QUOTA_EXCEEDED");
+    const { data: still } = await admin.from("ai_jobs").select("status").eq("id", job.jobId).single();
+    expect(still?.status).toBe("failed");
+
+    setUnits(owner.id, "analysis", "day", 5);
+    expect((await owner.jobs.retryJob({ jobId: job.jobId })).status).toBe("queued");
+    expect(units(owner.id, "analysis", "day")).toBe(6);
+    await drain(new UnavailableAIProvider());
+  });
+
+  it("5. answers are saved when the follow-up refine is refused, and no refine job is queued", async () => {
+    const owner = await usageAccount("refine");
+    const activity = await note(owner, "Migrated 3 reports to the new pipeline.");
+    const job = await owner.jobs.requestAnalysis({ activityId: activity.activityId, expectedRevision: 1 });
+    await drain(new ExplicitTestFakeAIProvider("valid"));
+    const view = await owner.aiReview.getAnalysisView(activity.activityId);
+    expect(view.view.visibleQuestions.some((question) => question.field === "outcome")).toBe(true);
+
+    setUnits(owner.id, "analysis", "day", 20);
+    const answer = await owner.aiReview.answerQuestions({ jobId: job.jobId, expectedRevision: 1, answers: { outcome: ANSWER } });
+    expect(answer).toEqual({ activityRevision: 2, jobId: null, jobStatus: null });
+    expect((await owner.activities.getActivity(activity.activityId)).activity.outcome).toBe(ANSWER);
+    expect(await jobCount(owner.id, activity.activityId)).toBe(1);
+    expect(units(owner.id, "analysis", "day")).toBe(20);
+  });
+
+  it("6. each new import batch is charged, a replay is not, and the fourth of the day leaves no batch", async () => {
+    const owner = await usageAccount("import");
+    const key = randomUUID();
+    const first = await beginImport(owner, key);
+    expect(first.error).toBeNull();
+    const replay = await beginImport(owner, key);
+    expect(replay.error).toBeNull();
+    expect((replay.data as Array<{ replayed: boolean }>)[0]?.replayed).toBe(true);
+    expect(units(owner.id, "import", "day")).toBe(1);
+
+    expect((await beginImport(owner)).error).toBeNull();
+    expect((await beginImport(owner)).error).toBeNull();
+    const fourth = await beginImport(owner, randomUUID(), "fourth.pdf");
+    expect(fourth.error?.message).toBe("AI_QUOTA_EXCEEDED");
+    const { count } = await admin.from("import_batches").select("id", { count: "exact", head: true }).eq("user_id", owner.id);
+    expect(count).toBe(3);
+    expect((await owner.aiUsage.getUsage()).import).toMatchObject({ dayUsed: 3, monthUsed: 3, limitReason: "daily" });
+    expect((await owner.aiUsage.getUsage()).analysis.limitReason).toBeNull();
+  });
+
+  it("7. an import retry is charged and refused at the limit without resuming the batch", async () => {
+    const owner = await usageAccount("import-retry");
+    const begun = await beginImport(owner);
+    const batchId = (begun.data as Array<{ batch_id: string }>)[0]!.batch_id;
+    sql(
+      `update public.import_batches set status = 'failed', stage = 'screening', error_code = 'SCANNER_UNAVAILABLE', ` +
+      `failed_at = now(), expires_at = now() + interval '23 hours' where id = '${batchId}'`,
+    );
+    setUnits(owner.id, "import", "month", 5);
+    const refused = await owner.client.rpc("retry_import_batch", { p_batch_id: batchId });
+    expect(refused.error?.message).toBe("AI_QUOTA_EXCEEDED");
+    const { data: batch } = await admin.from("import_batches").select("status, retry_count").eq("id", batchId).single();
+    expect(batch).toEqual({ status: "failed", retry_count: 0 });
+    expect((await owner.aiUsage.getUsage()).import.limitReason).toBe("monthly");
+  });
+
+  it("8. the shared capacity refuses free accounts, while unlimited accounts neither stop nor count toward it", async () => {
+    const free = await usageAccount("capacity-free");
+    const unlimited = await usageAccount("capacity-unlimited", "unlimited");
+    const freeNote = await note(free, "Ran the quarterly access review for 4 systems.");
+    const unlimitedNote = await note(unlimited, "Ran the quarterly access review for 5 systems.");
+    const before = sql("select daily_units from internal.ai_capacity");
+    try {
+      sql("update internal.ai_capacity set daily_units = 0");
+      expect(await errorCode(free.jobs.requestAnalysis({ activityId: freeNote.activityId, expectedRevision: 1 }))).toBe("CAPACITY_EXCEEDED");
+      expect(units(free.id, "analysis", "day")).toBe(0);
+      expect((await free.aiUsage.getUsage()).analysis.limitReason).toBe("capacity");
+
+      const capacityBefore = sql("select coalesce(sum(units), 0) from internal.ai_capacity_usage");
+      setUnits(unlimited.id, "analysis", "day", 5000);
+      await unlimited.jobs.requestAnalysis({ activityId: unlimitedNote.activityId, expectedRevision: 1 });
+      expect(sql("select coalesce(sum(units), 0) from internal.ai_capacity_usage")).toBe(capacityBefore);
+      const unlimitedUsage = await unlimited.aiUsage.getUsage();
+      expect(unlimitedUsage.analysis).toMatchObject({ dayLimit: null, monthLimit: null, limitReason: null });
+    } finally {
+      sql(`update internal.ai_capacity set daily_units = ${Number(before)}`);
+    }
+    expect((await free.jobs.requestAnalysis({ activityId: freeNote.activityId, expectedRevision: 1 })).status).toBe("queued");
+    await drain(new UnavailableAIProvider());
+  });
+
+  it("9. counters are private to the database and leave with the Auth user", async () => {
+    const owner = await usageAccount("private");
+    setUnits(owner.id, "analysis", "day", 3);
+    const direct = await owner.client.schema("internal" as "public").from("ai_usage" as "ai_jobs").select("*");
+    expect(direct.data ?? []).toHaveLength(0);
+    expect(direct.error).not.toBeNull();
+    const pub = getPublicConfig();
+    const anon = createClient<Database>(pub.url, pub.publishableKey, {
+      auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false },
+    });
+    expect((await anon.rpc("get_ai_usage")).error).not.toBeNull();
+
+    expect((await admin.auth.admin.deleteUser(owner.id)).error).toBeNull();
+    untrackUser(owner.id);
+    expect(units(owner.id, "analysis", "day")).toBe(0);
   });
 });

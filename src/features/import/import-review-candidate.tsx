@@ -6,6 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input, Select, Textarea } from "@/components/ui/field-control";
 import { RevisionConflict } from "@/components/ui/revision-conflict";
+import { DAY_OPTIONS, monthOptions } from "@/domain/dates/date-part-options";
 import { normalizePartialDate, PartialDateValidationError, type DatePrecision } from "@/domain/dates/partial-date";
 import type { ImportItemAction } from "@/domain/import/commit-contracts";
 import { draftPatch, type FieldDraft, type FieldValue, type ItemSaveStatus } from "@/domain/import/review-edit";
@@ -51,6 +52,21 @@ function valueText(locale: Locale, value: unknown): string {
   return typeof value === "string" && value.trim() !== "" ? value : t(locale, "import.review.emptyValue");
 }
 
+function parseDateParts(date: string | null, savedPrecision: string | null): { precision: DatePrecision; year: string; month: string; day: string } {
+  const precision = (savedPrecision ?? "unknown") as DatePrecision;
+  const iso = date ?? "";
+  const monthRaw = precision === "month" || precision === "day" ? iso.slice(5, 7) : "";
+  const dayRaw = precision === "day" ? iso.slice(8, 10) : "";
+  const monthNum = monthRaw ? Number(monthRaw) : NaN;
+  const dayNum = dayRaw ? Number(dayRaw) : NaN;
+  return {
+    precision,
+    year: precision === "unknown" ? "" : iso.slice(0, 4),
+    month: Number.isInteger(monthNum) && monthNum >= 1 && monthNum <= 12 ? String(monthNum) : "",
+    day: Number.isInteger(dayNum) && dayNum >= 1 && dayNum <= 31 ? String(dayNum) : "",
+  };
+}
+
 /** Controlled partial-date editor; canonical date + precision come from the shared partial-date domain rules. */
 function PartialDateEditor({ locale, id, field, draft, disabled, describedBy, invalid, onChange, onInvalid }: {
   locale: Locale;
@@ -66,16 +82,14 @@ function PartialDateEditor({ locale, id, field, draft, disabled, describedBy, in
   const precisionName = field.precisionName!;
   const date = (draft && Object.hasOwn(draft, field.name) ? draft[field.name] : field.value) as string | null;
   const savedPrecision = (draft && Object.hasOwn(draft, precisionName) ? draft[precisionName] : field.precision) as string | null;
-  const [parts, setParts] = useState(() => {
-    const precision = (savedPrecision ?? "unknown") as DatePrecision;
-    const iso = date ?? "";
-    return {
-      precision,
-      year: precision === "unknown" ? "" : iso.slice(0, 4),
-      month: precision === "month" || precision === "day" ? String(Number(iso.slice(5, 7))) : "",
-      day: precision === "day" ? String(Number(iso.slice(8, 10))) : "",
-    };
-  });
+  const hasDraft = Boolean(draft && (Object.hasOwn(draft, field.name) || Object.hasOwn(draft, precisionName)));
+  const serverKey = `${field.value ?? ""}|${field.precision ?? ""}|${hasDraft ? "1" : "0"}`;
+  const [seenKey, setSeenKey] = useState(serverKey);
+  const [parts, setParts] = useState(() => parseDateParts(date, savedPrecision));
+  if (seenKey !== serverKey) {
+    setSeenKey(serverKey);
+    if (!hasDraft) setParts(parseDateParts(date, savedPrecision));
+  }
 
   const update = (next: typeof parts) => {
     setParts(next);
@@ -93,8 +107,8 @@ function PartialDateEditor({ locale, id, field, draft, disabled, describedBy, in
   return (
     <fieldset className="import-date" aria-describedby={describedBy}>
       <legend className="field-label">{fieldLabel(locale, field.name)}</legend>
-      <div className="import-date-grid">
-        <label className="text-xs font-medium">
+      <div className="date-fields-grid">
+        <label className="date-part-precision text-xs font-medium">
           {t(locale, "profile.precision")}
           <Select
             className="mt-1"
@@ -102,7 +116,15 @@ function PartialDateEditor({ locale, id, field, draft, disabled, describedBy, in
             value={parts.precision}
             disabled={disabled}
             aria-invalid={invalid || field.errors.length > 0 || undefined}
-            onChange={(event) => update({ ...parts, precision: event.target.value as DatePrecision })}
+            onChange={(event) => {
+              const nextPrecision = event.target.value as DatePrecision;
+              update({
+                precision: nextPrecision,
+                year: nextPrecision === "unknown" ? "" : parts.year,
+                month: nextPrecision === "month" || nextPrecision === "day" ? parts.month : "",
+                day: nextPrecision === "day" ? parts.day : "",
+              });
+            }}
           >
             <option value="unknown">{t(locale, "profile.unknownDate")}</option>
             <option value="year">{text("year")}</option>
@@ -110,20 +132,51 @@ function PartialDateEditor({ locale, id, field, draft, disabled, describedBy, in
             <option value="day">{text("day")}</option>
           </Select>
         </label>
-        {(["year", "month", "day"] as const).map((part) => (
-          <label className="text-xs font-medium" key={part}>
-            {text(part)}
+        {parts.precision !== "unknown" ? (
+          <label className="date-part-year text-xs font-medium">
+            {text("year")}
             <Input
               className="mt-1"
               inputMode="numeric"
-              maxLength={part === "year" ? 4 : 2}
-              value={parts[part]}
-              disabled={disabled || parts.precision === "unknown" || (part === "month" && parts.precision === "year") || (part === "day" && parts.precision !== "day")}
-              aria-label={`${fieldLabel(locale, field.name)}: ${text(part)}`}
-              onChange={(event) => update({ ...parts, [part]: event.target.value })}
+              pattern="[0-9]{4}"
+              maxLength={4}
+              value={parts.year}
+              disabled={disabled}
+              aria-label={`${fieldLabel(locale, field.name)}: ${text("year")}`}
+              onChange={(event) => update({ ...parts, year: event.target.value })}
             />
           </label>
-        ))}
+        ) : null}
+        {parts.precision === "month" || parts.precision === "day" ? (
+          <label className="date-part-month text-xs font-medium">
+            {text("month")}
+            <Select
+              className="mt-1"
+              value={parts.month}
+              disabled={disabled}
+              aria-label={`${fieldLabel(locale, field.name)}: ${text("month")}`}
+              onChange={(event) => update({ ...parts, month: event.target.value })}
+            >
+              <option value="">{t(locale, "profile.selectMonth")}</option>
+              {monthOptions(locale).map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+            </Select>
+          </label>
+        ) : null}
+        {parts.precision === "day" ? (
+          <label className="date-part-day text-xs font-medium">
+            {text("day")}
+            <Select
+              className="mt-1"
+              value={parts.day}
+              disabled={disabled}
+              aria-label={`${fieldLabel(locale, field.name)}: ${text("day")}`}
+              onChange={(event) => update({ ...parts, day: event.target.value })}
+            >
+              <option value="">{t(locale, "profile.selectDay")}</option>
+              {DAY_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+            </Select>
+          </label>
+        ) : null}
       </div>
     </fieldset>
   );

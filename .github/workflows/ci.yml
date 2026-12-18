@@ -33,7 +33,6 @@ jobs:
       pull-requests: read
     outputs:
       code: ${{ steps.filter.outputs.code == 'true' || github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/') }}
-      release_docs: ${{ steps.filter.outputs.release_docs }}
     steps:
       - uses: actions/checkout@v4
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
@@ -43,19 +42,16 @@ jobs:
         if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
         with:
           predicate-quantifier: every
-          # tests/unit/release-docs.test.ts reads the T25 runbook and checklist.
           filters: |
             code:
               - '**'
               - '!docs/**'
               - '!**/*.md'
-            release_docs:
-              - 'docs/verification/T25-release-*.md'
 
   checks:
     name: Lint, typecheck, unit, build
     needs: changes
-    if: needs.changes.outputs.code == 'true' || needs.changes.outputs.release_docs == 'true'
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -74,21 +70,9 @@ jobs:
 
       - run: pnpm typecheck
 
-      - name: Cache Playwright browsers
-        uses: actions/cache@v4
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
-
-      - name: Install Chromium
-        run: |
-          $PW_CLI install --with-deps chromium
-          # Vitest browser mode (Storybook project) resolves its own playwright package.
-          if [ -f node_modules/playwright/cli.js ]; then
-            node node_modules/playwright/cli.js install chromium
-          fi
-
       - run: pnpm test
+
+      - run: pnpm ops:verify-docs
 
       - run: pnpm worker:check
 
@@ -160,18 +144,8 @@ jobs:
       # jobs left by earlier suites keep the receipt from completing within its round cap.
       - name: Integration (Supabase only)
         run: |
-          pnpm test:integration:account-deletion
-          pnpm test:integration:activity
-          pnpm test:integration:projects
-          pnpm test:integration:achievements
-          pnpm test:integration:dashboard
-          pnpm test:integration:m2
-          pnpm test:integration:cv
-          pnpm test:integration:cv-builder
-          pnpm test:integration:cv-freshness
-          pnpm test:integration:ai-review
-          pnpm test:integration:product-events
-          pnpm test:integration:release
+          pnpm test:integration tests/integration/account-deletion.test.ts tests/integration/retention.test.ts
+          pnpm test:integration:ci
 
       # Counts and error codes only: no ids, keys or user content.
       - name: Queue state after integration failure
@@ -192,7 +166,7 @@ jobs:
         run: $PW_CLI install --with-deps chromium
 
       - name: Smoke E2E
-        run: $PW_CLI test
+        run: $PW_CLI test --project=smoke
 
       - name: Upload Playwright report
         if: failure()

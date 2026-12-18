@@ -1,87 +1,55 @@
 import { randomBytes, randomUUID } from "node:crypto";
-import { execFile, execFileSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
-import { expect, test, type APIRequestContext, type Locator, type Page, type TestInfo } from "@playwright/test";
+import { expect, test, type Locator, type Page, type TestInfo } from "@playwright/test";
 
 import type { Database } from "../../src/server/supabase/database.types";
 import { cvDocx, DOCX_MIME } from "../import-fixtures";
 import { expectNoWcagViolations } from "./helpers/accessibility";
-import { requireRealRenderer } from "./helpers/export-worker";
+import { config, confirmFromMail } from "./helpers/fixture";
+import {
+  CLAMD_HOST,
+  CLAMD_PORT,
+  DOCX_RENDERER_URL,
+  REAL_RENDERER_URL,
+  requireRealRenderer,
+  runWorkerCliOnce,
+  sql,
+} from "./helpers/workers";
 
 // Gate M5 (docs/verification/M5-gate-review-plan.md, Fase 3): one pilot account runs the whole product life cycle in the
 // browser, in Bahasa Indonesia, against local Supabase, private Storage, real ClamAV, real Gotenberg and the real PDF
 // renderer. Only the mail sink, worker drains, one concurrent edit and read-only checks bypass the UI.
-const ORIGIN = "http://127.0.0.1:3018";
-const MAILPIT_ORIGIN = process.env["WORKPULSE_MAILPIT_URL"] ?? "http://127.0.0.1:54324";
-const CONTAINER = process.env["WORKPULSE_TEST_DB_CONTAINER"] ?? "supabase_db_WorkPulse";
 const BUCKET = "workpulse-private";
-const CLAMD = { host: "127.0.0.1", port: "13310" };
-const DOCX_RENDERER_URL = "http://127.0.0.1:13400";
-const PDF_RENDERER_URL = process.env["WORKPULSE_PDF_GOTENBERG_URL"]?.trim() || "http://127.0.0.1:13401";
 
 type Client = SupabaseClient<Database>;
 const options = { auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false } };
 const norm = (value: string) => value.normalize("NFKC").replace(/\s+/gu, " ").trim();
-
-function config() {
-  if (existsSync(".env.local")) process.loadEnvFile(".env.local");
-  const url = process.env["SUPABASE_URL"]?.trim();
-  const secretKey = process.env["SUPABASE_SECRET_KEY"]?.trim();
-  if (!url || !secretKey) throw new Error("Local Supabase fixture credentials are required.");
-  return { url, secretKey };
-}
-
-/** Read-only checks and the one concurrent edit run as the database owner. */
-function sql(statement: string): string {
-  return execFileSync("docker", ["exec", CONTAINER, "psql", "-U", "postgres", "-d", "postgres", "-X", "-q", "-A", "-t", "-v", "ON_ERROR_STOP=1", "-c", statement], { stdio: "pipe", encoding: "utf8" }).trim();
-}
 const count = (statement: string) => Number(sql(statement));
 
 // The worker child gets the real adapters and AI mode `unavailable`, the pilot default. Nothing else leaks into it.
-const CHILD_ONLY_PREFIXES = ["WORKPULSE_AI_", "WORKPULSE_OPENAI_", "WORKPULSE_DOCX_", "WORKPULSE_GOTENBERG_", "WORKPULSE_PDF_", "WORKPULSE_SCANNER_", "WORKPULSE_CLAMD_"];
-function workerEnv(): NodeJS.ProcessEnv {
-  config();
-  const env: Record<string, string | undefined> = {};
-  for (const [key, value] of Object.entries(process.env)) {
-    if (!CHILD_ONLY_PREFIXES.some((prefix) => key.startsWith(prefix))) env[key] = value;
-  }
-  Object.assign(env, {
-    NODE_ENV: "test",
-    WORKPULSE_AI_MODE: "unavailable",
-    WORKPULSE_SCANNER_MODE: "clamav",
-    WORKPULSE_CLAMD_HOST: CLAMD.host,
-    WORKPULSE_CLAMD_PORT: CLAMD.port,
-    WORKPULSE_DOCX_RENDERER_MODE: "gotenberg",
-    WORKPULSE_GOTENBERG_URL: DOCX_RENDERER_URL,
-    WORKPULSE_PDF_RENDERER_MODE: "gotenberg",
-    WORKPULSE_PDF_GOTENBERG_URL: PDF_RENDERER_URL,
-  });
-  return env as NodeJS.ProcessEnv;
-}
+const WORKER_OVERRIDES = {
+  WORKPULSE_AI_MODE: "unavailable",
+  WORKPULSE_SCANNER_MODE: "clamav",
+  WORKPULSE_CLAMD_HOST: CLAMD_HOST,
+  WORKPULSE_CLAMD_PORT: String(CLAMD_PORT),
+  WORKPULSE_DOCX_RENDERER_MODE: "gotenberg",
+  WORKPULSE_GOTENBERG_URL: DOCX_RENDERER_URL,
+  WORKPULSE_PDF_RENDERER_MODE: "gotenberg",
+  WORKPULSE_PDF_GOTENBERG_URL: REAL_RENDERER_URL,
+};
 
 type WorkerSummary = Record<string, unknown>;
 const CLAIM_KEYS = ["scanJobsClaimed", "importJobsClaimed", "exportJobsClaimed", "accountDeletionsClaimed", "aiJobsClaimed", "importCleanupClaimed", "exportCleanupClaimed", "cleanupJobsClaimed"];
 
-function workerOnce(): Promise<{ summary: WorkerSummary; output: string }> {
-  return new Promise((resolve, reject) => {
-    execFile(process.execPath, ["workers/run.ts", "--once"], { env: workerEnv(), timeout: 150_000 }, (error, stdout, stderr) => {
-      const line = stdout.trim().split("\n").filter(Boolean).at(-1) ?? "";
-      let summary: WorkerSummary | null = null;
-      try { summary = JSON.parse(line) as WorkerSummary; } catch { summary = null; }
-      if (summary === null) return reject(new Error(`worker produced no summary${error ? " (process failed)" : ""}`));
-      resolve({ summary, output: stdout + stderr });
-    });
-  });
-}
-
-/** Runs the real worker until a pass claims nothing, or until `done` holds; returns every pass's output. */
+/** Runs the real CLI worker until a pass claims nothing, or until `done` holds; returns every pass's output. */
 async function drain(done: () => boolean = () => false, rounds = 12): Promise<{ output: string; summaries: WorkerSummary[] }> {
   let output = "";
   const summaries: WorkerSummary[] = [];
   for (let round = 0; round < rounds; round += 1) {
-    const pass = await workerOnce();
+    const pass = await runWorkerCliOnce(WORKER_OVERRIDES);
     output += pass.output;
     summaries.push(pass.summary);
     expect(pass.summary["docxRenderer"], "the journey never uses the fake DOCX renderer").toBeUndefined();
@@ -144,39 +112,8 @@ async function snapshot(page: Page, testInfo: TestInfo, name: string): Promise<v
   await testInfo.attach(name, { path, contentType: "image/png" });
 }
 
-async function setTheme(page: Page, theme: "light" | "dark"): Promise<void> {
-  await page.context().addCookies([{ name: "wp-theme", value: theme, url: ORIGIN }]);
-}
-
-interface MailSummary { ID: string; Subject: string; To: { Address?: string; Email?: string }[] }
-
-/**
- * Opens the confirmation link from the local mail sink. Local Auth only allows redirects to port 3000, so the link's
- * path and token are opened on the gate port, from an opaque-origin page as a mail client would.
- */
-async function confirmFromMail(request: APIRequestContext, page: Page, email: string): Promise<void> {
-  const deadline = Date.now() + 60_000;
-  let message: MailSummary | undefined;
-  while (Date.now() < deadline && !message) {
-    const response = await request.get(`${MAILPIT_ORIGIN}/api/v1/messages?start=0&limit=50`);
-    if (response.ok()) {
-      const list = await response.json() as { messages?: MailSummary[] };
-      message = list.messages?.find((item) => /confirm/i.test(item.Subject)
-        && item.To.some((to) => (to.Address ?? to.Email ?? "").toLowerCase() === email.toLowerCase()));
-    }
-    if (!message) await new Promise((resolve) => setTimeout(resolve, 400));
-  }
-  expect(message, "a local confirmation email arrives").toBeTruthy();
-  const detail = await (await request.get(`${MAILPIT_ORIGIN}/api/v1/message/${encodeURIComponent(message!.ID)}`)).json() as { HTML?: string; Text?: string };
-  const body = `${detail.HTML ?? ""}\n${detail.Text ?? ""}`;
-  const raw = [...body.matchAll(/href\s*=\s*["']([^"']*\/auth\/confirm[^"']*)["']/gi)].map((match) => match[1])[0];
-  expect(raw, "the email links to the WorkPulse confirmation route").toBeTruthy();
-  const link = new URL(raw!.replaceAll("&amp;", "&").replaceAll("&#38;", "&").replaceAll("&#x3D;", "="), ORIGIN);
-  expect(link.pathname).toBe("/auth/confirm");
-  expect(link.searchParams.has("token_hash")).toBe(true);
-  const target = `${ORIGIN}${link.pathname}${link.search}`;
-  await page.goto(`data:text/html,<a href="${encodeURIComponent(target)}">open</a>`);
-  await page.getByRole("link", { name: "open" }).click();
+async function setTheme(page: Page, theme: "light" | "dark", baseURL: string): Promise<void> {
+  await page.context().addCookies([{ name: "wp-theme", value: theme, url: baseURL }]);
 }
 
 async function pdfText(bytes: Uint8Array): Promise<{ pageCount: number; text: string }> {
@@ -244,6 +181,7 @@ const CV_LINES = [
 ];
 
 test("M5 pilot journey: sign up → onboarding (id) → import without AI → capture with AI unavailable → confirm → evidence → CV → PDF → account deletion → sign-in refused", async ({ page, browser, request }, testInfo) => {
+  const baseURL = String(testInfo.project.use.baseURL);
   const { url, secretKey } = config();
   const admin: Client = createClient<Database>(url, secretKey, options);
   const aiVariables = Object.keys(process.env).filter((key) => /(^|_)(AI|OPENAI|ANTHROPIC|GEMINI|LLM)(_|$)/i.test(key));
@@ -277,7 +215,7 @@ test("M5 pilot journey: sign up → onboarding (id) → import without AI → ca
     await page.getByLabel("Password", { exact: true }).fill(password);
     await signUpForm.getByRole("button", { name: "Create account", exact: true }).click();
     await expect(page.getByRole("status")).toContainText("Check your inbox");
-    await confirmFromMail(request, page, email);
+    await confirmFromMail(request, page, email, String(testInfo.project.use.baseURL));
     await expect(page).toHaveURL(/\/onboarding\/import$/);
     userId = sql(`select id from auth.users where email = '${email}'`);
     expect(userId).toMatch(/^[0-9a-f-]{36}$/);
@@ -296,7 +234,7 @@ test("M5 pilot journey: sign up → onboarding (id) → import without AI → ca
 
     // 2. S02 at 360 px dark: the neutral choice, Read without AI with the keyboard, then real ClamAV and Gotenberg.
     await page.setViewportSize({ width: 360, height: 800 });
-    await setTheme(page, "dark");
+    await setTheme(page, "dark", baseURL);
     await page.goto("/onboarding/import");
     const dropzone = page.getByRole("button", { name: "File CV. Tekan Enter atau Spasi untuk memilih file." });
     await page.waitForLoadState("networkidle");
@@ -325,7 +263,7 @@ test("M5 pilot journey: sign up → onboarding (id) → import without AI → ca
     // The neutral S02 disclosure is expected (T26); no consent dialog may appear on this path.
     await expect(page.getByRole("dialog", { name: "Izinkan pemrosesan AI?" })).toHaveCount(0);
     await page.setViewportSize({ width: 1440, height: 900 });
-    await setTheme(page, "light");
+    await setTheme(page, "light", baseURL);
 
     await press(page, page.getByRole("link", { name: "Tinjau kandidat", exact: true }));
     await expect(page.getByRole("heading", { name: "Tinjau data hasil impor", level: 1 })).toBeVisible();
@@ -513,7 +451,7 @@ test("M5 pilot journey: sign up → onboarding (id) → import without AI → ca
     }
 
     // 7. S12: Axe and 360 px dark on the dialog, then deletion with password and email; a second signed-in tab loses access.
-    const second = await browser.newContext({ baseURL: ORIGIN });
+    const second = await browser.newContext({ baseURL });
     const secondPage = await second.newPage();
     await secondPage.goto("/sign-in");
     await secondPage.locator('input[type="email"]').fill(email);
@@ -522,7 +460,7 @@ test("M5 pilot journey: sign up → onboarding (id) → import without AI → ca
     await expect(secondPage).toHaveURL(/\/dashboard$/);
 
     await page.setViewportSize({ width: 360, height: 800 });
-    await setTheme(page, "dark");
+    await setTheme(page, "dark", baseURL);
     await page.goto("/settings/profile");
     await expect(page.getByRole("heading", { name: "Privasi dan akun", level: 2 })).toBeVisible();
     const dialog = page.getByRole("dialog", { name: "Hapus akun Anda secara permanen?" });
@@ -534,7 +472,7 @@ test("M5 pilot journey: sign up → onboarding (id) → import without AI → ca
     await page.keyboard.press("Escape");
     await expect(dialog).toBeHidden();
     await page.setViewportSize({ width: 1440, height: 900 });
-    await setTheme(page, "light");
+    await setTheme(page, "light", baseURL);
     await page.reload();
 
     const before = ownedRowCounts(userId);

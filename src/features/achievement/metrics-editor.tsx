@@ -34,7 +34,7 @@ export function MetricsEditor({ locale, initialValue }: { locale: Locale; initia
   return (
     <div className="space-y-3">
       {rows.map((row, index) => (
-        <fieldset key={row.key} className="rounded-lg border border-[var(--color-border)] p-3">
+        <fieldset key={row.key} className="rounded-lg border border-[var(--color-border-default)] bg-[var(--color-bg-subtle)] p-3">
           <legend className="sr-only">{t(locale, "achievement.metrics")} {index + 1}</legend>
           <div className="grid gap-2 sm:grid-cols-2">
             <label className="field-label">{t(locale, "achievement.metricLabel")}<Input name={`metric_${index}_label`} defaultValue={row.label} maxLength={100} /></label>

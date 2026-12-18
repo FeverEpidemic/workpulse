@@ -1,137 +1,27 @@
-import { randomBytes, randomUUID } from "node:crypto";
-import { existsSync } from "node:fs";
+import { randomUUID } from "node:crypto";
 
-import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { buildCvPreviewModel } from "@/domain/cv/preview";
-import { createAchievementService } from "@/features/achievement/achievement-service";
 import { CvServiceError } from "@/features/cv/cv-errors";
 import { createCvService } from "@/features/cv/cv-service";
-import { createProjectService } from "@/features/project/project-service";
-import { getSupabaseAdminConfig, getSupabasePublicConfig } from "@/server/supabase/config";
-import type { Database } from "@/server/supabase/database.types";
-type Client = SupabaseClient<Database>;
+import {
+  createAccount as baseCreateAccount,
+  createAchievement,
+  createCertification,
+  createEducation,
+  createExperience,
+  createProject,
+  createSkill,
+  cvView,
+  setupHarness,
+  teardownHarness,
+  type Account,
+} from "./support/harness";
 
 const SENTINEL = `WP-PRIVATE-CV-SENTINEL-${randomUUID()}`;
-const clientOptions = { auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false } };
-
-let admin: Client;
-let publicConfig: NonNullable<ReturnType<typeof getSupabasePublicConfig>>;
-const createdUserIds: string[] = [];
-const openedClients: Client[] = [];
-
-interface Account {
-  id: string;
-  clients: Client[];
-  cv: ReturnType<typeof createCvService>[];
-  achievements: ReturnType<typeof createAchievementService>[];
-}
-
-function required<T>(value: T | null | undefined, error: unknown, label: string): T {
-  if (error || value === null || value === undefined) throw new Error(`CV integration setup failed: ${label}`);
-  return value;
-}
-
-/** A real, onboarded account with `clientCount` independent signed-in sessions. */
-async function createAccount(label: string, options: { clientCount?: number; onboard?: boolean } = {}): Promise<Account> {
-  const suffix = randomUUID().replaceAll("-", "");
-  const email = `cv-${label}-${suffix}@workpulse.test`;
-  const password = randomBytes(18).toString("base64url") + "Aa1!";
-  const id = required((await admin.auth.admin.createUser({ email, password, email_confirm: true })).data.user?.id, null, `${label} user`);
-  createdUserIds.push(id);
-  const clients: Client[] = [];
-  for (let index = 0; index < (options.clientCount ?? 1); index += 1) {
-    const client = createClient<Database>(publicConfig.url, publicConfig.publishableKey, clientOptions);
-    const signIn = await client.auth.signInWithPassword({ email, password });
-    required(signIn.data.user, signIn.error, `${label} sign-in ${index}`);
-    clients.push(client);
-    openedClients.push(client);
-  }
-  if (options.onboard !== false) {
-    const profile = await clients[0]!.from("profiles").select("revision").eq("id", id).single();
-    const onboarded = await clients[0]!.rpc("complete_onboarding", {
-      p_display_name: `Ani ${label}`,
-      p_expected_revision: required(profile.data?.revision, profile.error, `${label} profile`),
-      p_locale: "en",
-      p_timezone: "Asia/Jakarta",
-    });
-    required(onboarded.data, onboarded.error, `${label} onboarding`);
-  }
-  return {
-    id,
-    clients,
-    cv: clients.map((client) => createCvService({ supabase: client })),
-    achievements: clients.map((client) => createAchievementService(client)),
-  };
-}
-
-const nullable = <T>(value: T) => value as never;
-
-async function createSkill(account: Account, name: string): Promise<string> {
-  const { data, error } = await account.clients[0]!.rpc("create_skill_idempotent", { p_operation_key: randomUUID(), p_name: name });
-  return required(data?.[0]?.id, error, `skill ${name}`);
-}
-
-async function createExperience(account: Account, organization: string): Promise<string> {
-  const { data, error } = await account.clients[0]!.rpc("create_experience_idempotent", {
-    p_operation_key: randomUUID(), p_organization: organization, p_role_title: "Analis", p_kind: "employment",
-    p_description: nullable(null), p_start_date: nullable("2024-01-01"), p_start_precision: nullable("month"),
-    p_end_date: nullable(null), p_end_precision: nullable(null), p_is_current: false,
-  });
-  return required(data?.[0]?.id, error, `experience ${organization}`);
-}
-
-async function createEducation(account: Account): Promise<string> {
-  const { data, error } = await account.clients[0]!.rpc("create_education_idempotent", {
-    p_operation_key: randomUUID(), p_institution: "Universitas Contoh", p_qualification: "S1", p_field_of_study: nullable("Informatika"),
-    p_description: nullable(null), p_start_date: nullable("2019-01-01"), p_start_precision: nullable("year"),
-    p_end_date: nullable("2023-01-01"), p_end_precision: nullable("year"), p_is_current: false,
-  });
-  return required(data?.[0]?.id, error, "education");
-}
-
-async function createCertification(account: Account): Promise<string> {
-  const { data, error } = await account.clients[0]!.rpc("create_certification_idempotent", {
-    p_operation_key: randomUUID(), p_name: "Sertifikat Tanpa Tanggal", p_issuer: nullable(null), p_issued_date: nullable(null),
-    p_issued_precision: nullable(null), p_credential_url: nullable(null),
-  });
-  return required(data?.[0]?.id, error, "certification");
-}
-
-async function createProject(account: Account, title: string, experienceId: string | null = null) {
-  return createProjectService(account.clients[0]!).createProject({
-    operationKey: randomUUID(), title, description: null, userRole: null, outcome: null, status: "completed",
-    experienceId, startDate: null, startPrecision: null, endDate: null, endPrecision: null, isCurrent: false,
-  });
-}
-
-const ACHIEVEMENT_CHANGES = (title: string) => ({
-  title, contribution: `Kontribusi ${title}`, scope: "", outcome: `Hasil ${title}`, cvBullet: "", achievedOn: "2026-09-20", metrics: [],
-});
-
-async function createAchievement(
-  account: Account,
-  title: string,
-  options: { projectId?: string | null; experienceId?: string | null; confirm?: boolean } = {},
-): Promise<{ id: string; revision: number }> {
-  const service = account.achievements[0]!;
-  const created = await service.createAchievement({
-    operationKey: randomUUID(), activityId: null, projectId: options.projectId ?? null, experienceId: options.experienceId ?? null,
-  });
-  const draft = await service.saveAchievement({
-    achievementId: created.achievementId, expectedRevision: 1, action: "save_draft", changes: ACHIEVEMENT_CHANGES(title), skillNames: [],
-  });
-  if (options.confirm === false) return { id: created.achievementId, revision: draft.revision };
-  const confirmed = await service.saveAchievement({
-    achievementId: created.achievementId, expectedRevision: draft.revision, action: "confirm", changes: ACHIEVEMENT_CHANGES(title), skillNames: [],
-  });
-  return { id: created.achievementId, revision: confirmed.revision };
-}
-
-async function cvView(account: Account) {
-  return required(await account.cv[0]!.getCv(), null, "CV view");
-}
+const createAccount = (label: string, options: { clientCount?: number; onboard?: boolean } = {}) =>
+  baseCreateAccount(label, { ...options, prefix: "cv" });
 
 async function expectCvError(promise: Promise<unknown>, code: string) {
   const error = await promise.then(() => null, (caught: unknown) => caught);
@@ -163,19 +53,8 @@ async function selectAll(account: Account, sources: [string, string][]) {
 }
 
 describe("local CV builder and overrides integration", () => {
-  beforeAll(() => {
-    if (existsSync(".env.local")) process.loadEnvFile(".env.local");
-    const adminConfig = getSupabaseAdminConfig();
-    const config = getSupabasePublicConfig();
-    if (!adminConfig || !config) throw new Error("Set local Supabase URL, publishable key, and server secret key before running this test");
-    publicConfig = config;
-    admin = createClient<Database>(adminConfig.url, adminConfig.secretKey, clientOptions);
-  });
-
-  afterAll(async () => {
-    await Promise.all(openedClients.map((client) => client.auth.signOut().catch(() => undefined)));
-    for (const id of createdUserIds) await admin.auth.admin.deleteUser(id);
-  });
+  beforeAll(() => setupHarness());
+  afterAll(() => teardownHarness());
 
   it("lets a graduate without employment compose a CV and leaves every canonical record untouched", async () => {
     const account = await createAccount("graduate", { clientCount: 3 });

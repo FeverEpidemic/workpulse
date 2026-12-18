@@ -5,13 +5,11 @@ import { expect, test, type Browser, type BrowserContext, type Page } from "@pla
 
 import { collectWcagViolations, expectNoWcagViolations } from "./helpers/accessibility";
 import { compareAriaSnapshot } from "./helpers/aria-snapshot";
-import { drainExportWorker, requireRealRenderer } from "./helpers/export-worker";
-import { drainImportWorker } from "./helpers/import-worker";
 import {
-  admin, consent, createUser, removeUsers, requestExport, seedCareer, seedCv, signIn, type Career, type User,
-} from "./helpers/release-fixture";
+  admin, consent, createUser, removeUsers, requestExport, seedCareer, seedCv, storageStateFor, writeVerificationShot, type Career, type StorageState, type User,
+} from "./helpers/fixture";
+import { drainExportWorker, drainImportWorker, requireRealRenderer } from "./helpers/workers";
 import { CV_LINES, cvPdf } from "../import-fixtures";
-import { verifyNavigationLoading, verifyPendingAndProgress } from "./helpers/motion-loading";
 
 // T25 plan sections 1.8, 1.10, 1.11, 1.12 and D6: every reachable screen S01 to S14 at 360 and 1440 px, light and dark,
 // against a production build. One run reports every finding; the test fails at the end if there is any.
@@ -27,7 +25,7 @@ interface World {
   users: Record<Exclude<Actor, "anon">, User>;
   career: Career;
   batchId: string;
-  states: Record<Exclude<Actor, "anon">, Awaited<ReturnType<BrowserContext["storageState"]>>>;
+  states: Record<Exclude<Actor, "anon">, StorageState>;
 }
 interface Screen {
   id: string;
@@ -73,21 +71,6 @@ const SCREENS: Screen[] = [
 
 let world: World;
 
-for (const width of [360, 1440]) {
-  for (const theme of THEMES) {
-    test(`T30 pending and progress accessibility ${width} ${theme}`, async ({ page }, testInfo) => {
-      const actor = await createUser(`t30-progress-${width}-${theme}`);
-      try {
-        await consent(actor);
-        await verifyPendingAndProgress(page, actor, testInfo, width, theme);
-      } finally { await removeUsers([actor]); }
-    });
-    test(`T30 skeleton and reload accessibility ${width} ${theme}`, async ({ page }, testInfo) => {
-      await verifyNavigationLoading(page, world.users.rich, testInfo, width, theme, false);
-    });
-  }
-}
-
 test.beforeAll(async ({ browser }, testInfo) => {
   await requireRealRenderer();
   const baseURL = String(testInfo.project.use.baseURL);
@@ -104,22 +87,22 @@ test.beforeAll(async ({ browser }, testInfo) => {
 
   const states = {} as World["states"];
   for (const [actor, user] of [["rich", rich], ["empty", empty], ["indo", indo]] as const) {
-    const context = await browser.newContext({ baseURL });
-    const page = await context.newPage();
-    await signIn(page, user, "/dashboard");
-    states[actor] = await context.storageState();
-    if (actor === "rich") {
-      // S03 needs a batch in review: upload through S02, let the workers run, read the batch id.
-      await page.goto("/onboarding/import");
-      await page.locator('input[type="file"]').setInputFiles({ name: "cv-contoh.pdf", mimeType: "application/pdf", buffer: cvPdf(2, CV_LINES) });
-      await page.getByRole("button", { name: "Upload and extract" }).click();
-      // T28: the read-mode choice opens on every upload; S03 is checked with an AI batch as before.
-      await page.getByRole("dialog", { name: "How should we read your CV?" }).getByRole("button", { name: "Use AI" }).click();
-      await expect(page.getByRole("status")).toHaveText("Waiting to start");
-      expect((await drainImportWorker("valid")).claimed).toBeGreaterThan(0);
-      await expect(page.getByRole("status")).toHaveText("Extraction finished", { timeout: 30_000 });
-    }
-    await context.close();
+    states[actor] = await storageStateFor(browser, user, baseURL);
+  }
+  const richContext = await browser.newContext({ baseURL, storageState: states.rich });
+  const page = await richContext.newPage();
+  try {
+    // S03 needs a batch in review: upload through S02, let the workers run, read the batch id.
+    await page.goto("/onboarding/import");
+    await page.locator('input[type="file"]').setInputFiles({ name: "cv-contoh.pdf", mimeType: "application/pdf", buffer: cvPdf(2, CV_LINES) });
+    await page.getByRole("button", { name: "Upload and extract" }).click();
+    // T28: the read-mode choice opens on every upload; S03 is checked with an AI batch as before.
+    await page.getByRole("dialog", { name: "How should we read your CV?" }).getByRole("button", { name: "Use AI" }).click();
+    await expect(page.getByRole("status")).toHaveText("Waiting to start");
+    expect((await drainImportWorker("valid")).claimed).toBeGreaterThan(0);
+    await expect(page.getByRole("status")).toHaveText("Extraction finished", { timeout: 30_000 });
+  } finally {
+    await richContext.close();
   }
   const batches = await admin().from("import_batches").select("id").eq("user_id", rich.id).order("created_at", { ascending: false }).limit(1);
   const batchId = batches.data?.[0]?.id;
@@ -143,7 +126,6 @@ async function widthsOf(page: Page): Promise<{ width: number; scroll: number }> 
 
 async function inspect(page: Page, screen: Screen, theme: "light" | "dark", width: number, user: User | null, expectedLang: string, findings: string[]) {
   const label = `${screen.id} ${width} ${theme}`;
-  await page.waitForLoadState("networkidle");
   await expect(page.locator("main").first(), `${label}: main`).toBeVisible();
   try {
     await expect(page.locator("main").first()).toContainText(screen.text, { timeout: 8_000 });
@@ -156,8 +138,8 @@ async function inspect(page: Page, screen: Screen, theme: "light" | "dark", widt
     } catch {
       findings.push(`${label}: the state could not be prepared`);
     }
+    await page.waitForLoadState("networkidle");
   }
-  await page.waitForLoadState("networkidle");
 
   const facts = await page.evaluate(() => ({
     lang: document.documentElement.lang,
@@ -174,9 +156,8 @@ async function inspect(page: Page, screen: Screen, theme: "light" | "dark", widt
   for (const violation of await collectWcagViolations(page)) {
     findings.push(`${label}: axe ${violation.rule} (${violation.impact}) x${violation.nodes} at ${violation.target}`);
   }
-  mkdirSync(SHOTS, { recursive: true });
   const masks = user ? [page.getByText(user.email)] : [];
-  await page.screenshot({ path: join(SHOTS, `${screen.id}-${width}-${theme}.png`), animations: "disabled", mask: masks, maskColor: "#8a8a8a" });
+  await writeVerificationShot(page, join(SHOTS, `${screen.id}-${width}-${theme}.png`), { animations: "disabled", mask: masks, maskColor: "#8a8a8a" });
 }
 
 for (const viewport of VIEWPORTS) {
@@ -299,7 +280,7 @@ test("accessibility tree of S04, S05, S08, S13 and S14 is locked (screen reader 
   const context = await contextFor(browser, "rich", VIEWPORTS[1], "light", baseURL);
   const page = await context.newPage();
   const mismatches: string[] = [];
-  mkdirSync(ARIA, { recursive: true });
+  if (WRITE_ARIA) mkdirSync(ARIA, { recursive: true });
   try {
     for (const screen of SCREENS.filter((entry) => ["s04-dashboard", "s05-capture-note", "s08-achievement-confirmed", "s13-cv", "s14-preview"].includes(entry.id))) {
       await page.goto(screen.path(world));
@@ -393,4 +374,63 @@ test("the layout checks report a page that scrolls sideways and a document with 
   expect((await collectWcagViolations(page)).map((violation) => violation.rule), "an unnamed button and an image without alt").toEqual(
     expect.arrayContaining(["button-name", "image-alt"]),
   );
+});
+
+test("UI01 D3 touch targets are at least 44 px across sign-in, landing, skills, CV pools and S03 import review at 360 px", async ({ browser }, testInfo) => {
+  const baseURL = String(testInfo.project.use.baseURL);
+  const anonContext = await contextFor(browser, "anon", VIEWPORTS[0], "light", baseURL);
+  const anonPage = await anonContext.newPage();
+  try {
+    await anonPage.goto("/sign-in");
+    for (const label of ["Forgot password?", "Create account"]) {
+      const box = (await anonPage.getByRole("button", { name: label }).boundingBox())!;
+      expect(box.height, `/sign-in ${label} height`).toBeGreaterThanOrEqual(44);
+    }
+
+    await anonPage.goto("/");
+    const landingLinks = anonPage.locator(".landing-text-link");
+    const linkCount = await landingLinks.count();
+    expect(linkCount).toBeGreaterThanOrEqual(2);
+    for (let index = 0; index < linkCount; index += 1) {
+      const link = landingLinks.nth(index);
+      await link.scrollIntoViewIfNeeded();
+      const box = (await link.boundingBox())!;
+      expect(box.height, `landing text link #${index} height`).toBeGreaterThanOrEqual(44);
+    }
+  } finally {
+    await anonContext.close();
+  }
+
+  const richContext = await contextFor(browser, "rich", VIEWPORTS[0], "light", baseURL);
+  const richPage = await richContext.newPage();
+  try {
+    await richPage.goto(`/achievements/${world.career.achievementId}`);
+    const removeSkill = richPage.getByRole("button", { name: "Remove SQL" });
+    await expect(removeSkill).toBeVisible();
+    const skillBox = (await removeSkill.boundingBox())!;
+    expect(skillBox.width, "SkillTags remove width").toBeGreaterThanOrEqual(44);
+    expect(skillBox.height, "SkillTags remove height").toBeGreaterThanOrEqual(44);
+
+    await richPage.goto("/cv");
+    await richPage.waitForLoadState("networkidle");
+    const cvSummaries = richPage.locator(".cv-pool summary");
+    const cvSummaryCount = await cvSummaries.count();
+    expect(cvSummaryCount).toBeGreaterThan(0);
+    for (let index = 0; index < cvSummaryCount; index += 1) {
+      const box = (await cvSummaries.nth(index).boundingBox())!;
+      expect(box.height, `.cv-pool summary #${index} height`).toBeGreaterThanOrEqual(44);
+    }
+
+    await richPage.goto(`/imports/${world.batchId}/review`);
+    await richPage.waitForLoadState("networkidle");
+    const radios = richPage.locator(".import-radio");
+    const radioCount = await radios.count();
+    expect(radioCount).toBeGreaterThan(0);
+    for (let index = 0; index < radioCount; index += 1) {
+      const box = (await radios.nth(index).boundingBox())!;
+      expect(box.height, `.import-radio #${index} height`).toBeGreaterThanOrEqual(44);
+    }
+  } finally {
+    await richContext.close();
+  }
 });

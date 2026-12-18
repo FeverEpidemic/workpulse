@@ -1,14 +1,11 @@
-import { randomBytes, randomUUID } from "node:crypto";
-import { existsSync } from "node:fs";
+import { randomUUID } from "node:crypto";
 
-import { createClient, isAuthSessionMissingError, type SupabaseClient } from "@supabase/supabase-js";
+import { createClient, isAuthSessionMissingError } from "@supabase/supabase-js";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { ActivityServiceError, createActivityService } from "@/features/activity/activity-service";
 import type { Database } from "@/server/supabase/database.types";
-import { getSupabaseAdminConfig, getSupabasePublicConfig } from "@/server/supabase/config";
-
-type ActivityClient = SupabaseClient<Database>;
+import { createAccount, getAdmin, getPublicConfig, setupHarness, teardownHarness, type Client as ActivityClient } from "./support/harness";
 
 let adminClient: ActivityClient | null = null;
 let anonymousClient: ActivityClient | null = null;
@@ -18,10 +15,6 @@ let ownerService: ReturnType<typeof createActivityService> | null = null;
 let otherService: ReturnType<typeof createActivityService> | null = null;
 let ownerId: string | null = null;
 let otherId: string | null = null;
-let ownerEmail: string | null = null;
-let otherEmail: string | null = null;
-let ownerPassword: string | null = null;
-let otherPassword: string | null = null;
 let ownerExperienceOneId: string | null = null;
 let ownerExperienceTwoId: string | null = null;
 let otherExperienceId: string | null = null;
@@ -72,65 +65,21 @@ function requireClients(): {
 
 describe("local Activity persistence integration", () => {
   beforeAll(async () => {
-    if (existsSync(".env.local")) process.loadEnvFile(".env.local");
-    const adminConfig = getSupabaseAdminConfig();
-    const publicConfig = getSupabasePublicConfig();
-    if (!adminConfig || !publicConfig) {
-      throw new Error("Set local Supabase URL, publishable key, and server secret key before running this test");
-    }
+    setupHarness();
+    adminClient = getAdmin();
+    const publicConfig = getPublicConfig();
 
-    adminClient = createClient<Database>(adminConfig.url, adminConfig.secretKey, {
-      auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false },
-    });
-
-    const suffix = randomUUID().replaceAll("-", "");
-    ownerEmail = "activity-owner-" + suffix + "@workpulse.test";
-    otherEmail = "activity-other-" + suffix + "@workpulse.test";
-    ownerPassword = randomBytes(18).toString("base64url") + "Aa1!";
-    otherPassword = randomBytes(18).toString("base64url") + "Bb2!";
-
-    const ownerCreate = await adminClient.auth.admin.createUser({
-      email: ownerEmail,
-      password: ownerPassword,
-      email_confirm: true,
-      user_metadata: { display_name: "Activity owner" },
-    });
-    const owner = requireResult(ownerCreate.data.user, ownerCreate.error, "owner creation");
-    ownerId = owner.id;
-
-    const otherCreate = await adminClient.auth.admin.createUser({
-      email: otherEmail,
-      password: otherPassword,
-      email_confirm: true,
-      user_metadata: { display_name: "Activity other" },
-    });
-    const other = requireResult(otherCreate.data.user, otherCreate.error, "second account creation");
-    otherId = other.id;
-
-    ownerClient = createClient<Database>(publicConfig.url, publicConfig.publishableKey, {
-      auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false },
-    });
+    const ownerAcc = await createAccount("owner", { onboard: false, prefix: "activity" });
+    const otherAcc = await createAccount("other", { onboard: false, prefix: "activity" });
+    ownerId = ownerAcc.id;
+    otherId = otherAcc.id;
+    ownerClient = ownerAcc.client;
+    otherClient = otherAcc.client;
+    ownerService = ownerAcc.activities;
+    otherService = otherAcc.activities;
     anonymousClient = createClient<Database>(publicConfig.url, publicConfig.publishableKey, {
       auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false },
     });
-    otherClient = createClient<Database>(publicConfig.url, publicConfig.publishableKey, {
-      auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false },
-    });
-
-    const ownerSignIn = await ownerClient.auth.signInWithPassword({
-      email: ownerEmail,
-      password: ownerPassword,
-    });
-    requireResult(ownerSignIn.data.user, ownerSignIn.error, "owner sign-in");
-
-    const otherSignIn = await otherClient.auth.signInWithPassword({
-      email: otherEmail,
-      password: otherPassword,
-    });
-    requireResult(otherSignIn.data.user, otherSignIn.error, "second account sign-in");
-
-    ownerService = createActivityService(ownerClient);
-    otherService = createActivityService(otherClient);
 
     const ownerExperienceOneResult = await adminClient.from("experiences").insert({
       user_id: ownerId,
@@ -191,21 +140,8 @@ describe("local Activity persistence integration", () => {
   });
 
   afterAll(async () => {
-    let cleanupFailed = false;
-    if (adminClient) {
-      if (ownerId) {
-        const { error } = await adminClient.auth.admin.deleteUser(ownerId);
-        cleanupFailed ||= Boolean(error);
-      }
-      if (otherId) {
-        const { error } = await adminClient.auth.admin.deleteUser(otherId);
-        cleanupFailed ||= Boolean(error);
-      }
-    }
-    await ownerClient?.auth.signOut();
-    await anonymousClient?.auth.signOut();
-    await otherClient?.auth.signOut();
-    if (cleanupFailed) throw new Error("Local Activity integration fixture cleanup failed");
+    await anonymousClient?.auth.signOut().catch(() => undefined);
+    await teardownHarness();
   });
 
   it("maps Supabase's real missing-session result for an anonymous client to UNAUTHENTICATED", async () => {

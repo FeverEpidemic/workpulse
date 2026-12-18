@@ -1,16 +1,12 @@
-import { randomBytes, randomUUID } from "node:crypto";
-import { existsSync } from "node:fs";
+import { randomUUID } from "node:crypto";
 
-import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import type { Database } from "@/server/supabase/database.types";
-import { getSupabaseAdminConfig, getSupabasePublicConfig } from "@/server/supabase/config";
 import { ActivityServiceError, createActivityService } from "@/features/activity/activity-service";
 import { AchievementServiceError, createAchievementService } from "@/features/achievement/achievement-service";
 import { createProjectService } from "@/features/project/project-service";
+import { createAccount, getAdmin, required, setupHarness, teardownHarness, type Client } from "./support/harness";
 
-type Client = SupabaseClient<Database>;
 let admin: Client;
 let owner: Client;
 let ownerConcurrent: Client;
@@ -24,53 +20,29 @@ let otherAchievements: ReturnType<typeof createAchievementService>;
 let ownerExperienceId = "";
 let ownerProjectId = "";
 
-function required<T>(value: T | null | undefined, error: unknown, label: string): T {
-  if (error || value === null || value === undefined) throw new Error(`Achievement integration setup failed: ${label}`);
-  return value;
-}
-
 describe("local Achievement and Skills lifecycle integration", () => {
   beforeAll(async () => {
-    if (existsSync(".env.local")) process.loadEnvFile(".env.local");
-    const adminConfig = getSupabaseAdminConfig();
-    const publicConfig = getSupabasePublicConfig();
-    if (!adminConfig || !publicConfig) throw new Error("Set local Supabase URL, publishable key, and server secret key before running this test");
-    admin = createClient<Database>(adminConfig.url, adminConfig.secretKey, { auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false } });
-    const suffix = randomUUID().replaceAll("-", "");
-    const ownerEmail = `achievement-owner-${suffix}@workpulse.test`;
-    const otherEmail = `achievement-other-${suffix}@workpulse.test`;
-    const password = randomBytes(18).toString("base64url") + "Aa1!";
-    const otherPassword = randomBytes(18).toString("base64url") + "Bb2!";
-    ownerId = required((await admin.auth.admin.createUser({ email: ownerEmail, password, email_confirm: true })).data.user?.id, null, "owner");
-    otherId = required((await admin.auth.admin.createUser({ email: otherEmail, password: otherPassword, email_confirm: true })).data.user?.id, null, "other");
-    owner = createClient<Database>(publicConfig.url, publicConfig.publishableKey, { auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false } });
-    ownerConcurrent = createClient<Database>(publicConfig.url, publicConfig.publishableKey, { auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false } });
-    other = createClient<Database>(publicConfig.url, publicConfig.publishableKey, { auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false } });
-    const [ownerSignIn, concurrentSignIn, otherSignIn] = await Promise.all([
-      owner.auth.signInWithPassword({ email: ownerEmail, password }),
-      ownerConcurrent.auth.signInWithPassword({ email: ownerEmail, password }),
-      other.auth.signInWithPassword({ email: otherEmail, password: otherPassword }),
-    ]);
-    required(ownerSignIn.data.user, ownerSignIn.error, "owner sign-in");
-    required(concurrentSignIn.data.user, concurrentSignIn.error, "concurrent sign-in");
-    required(otherSignIn.data.user, otherSignIn.error, "other sign-in");
+    setupHarness();
+    admin = getAdmin();
+    const ownerAcc = await createAccount("owner", { clientCount: 2, onboard: false, prefix: "achievement" });
+    const otherAcc = await createAccount("other", { onboard: false, prefix: "achievement" });
+    ownerId = ownerAcc.id;
+    otherId = otherAcc.id;
+    owner = ownerAcc.clients[0]!;
+    ownerConcurrent = ownerAcc.clients[1]!;
+    other = otherAcc.client;
+
     const experience = await admin.from("experiences").insert({ user_id: ownerId, organization: "Achievement integration", role_title: "Builder", kind: "employment" }).select("id").single();
     ownerExperienceId = required(experience.data?.id, experience.error, "Experience");
-    const project = await createProjectService(owner).createProject({ operationKey: randomUUID(), title: "Achievement project", description: null, userRole: null, outcome: null, status: "active", experienceId: ownerExperienceId, startDate: null, startPrecision: null, endDate: null, endPrecision: null, isCurrent: false });
+    const project = await ownerAcc.projects.createProject({ operationKey: randomUUID(), title: "Achievement project", description: null, userRole: null, outcome: null, status: "active", experienceId: ownerExperienceId, startDate: null, startPrecision: null, endDate: null, endPrecision: null, isCurrent: false });
     ownerProjectId = project.projectId;
-    ownerAchievements = createAchievementService(owner);
-    concurrentAchievements = createAchievementService(ownerConcurrent);
-    otherAchievements = createAchievementService(other);
-    ownerActivities = createActivityService(owner);
+    ownerAchievements = ownerAcc.achievements[0]!;
+    concurrentAchievements = ownerAcc.achievements[1]!;
+    otherAchievements = otherAcc.achievements[0]!;
+    ownerActivities = ownerAcc.activities;
   });
 
-  afterAll(async () => {
-    await owner?.auth.signOut();
-    await ownerConcurrent?.auth.signOut();
-    await other?.auth.signOut();
-    if (ownerId) await admin.auth.admin.deleteUser(ownerId);
-    if (otherId) await admin.auth.admin.deleteUser(otherId);
-  });
+  afterAll(() => teardownHarness());
 
   it("creates, replays, saves, confirms, and counts normalized skill labels", async () => {
     const input = { operationKey: randomUUID(), activityId: null, projectId: null, experienceId: ownerExperienceId };

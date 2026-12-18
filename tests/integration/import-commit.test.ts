@@ -1,11 +1,9 @@
-import { randomBytes, randomUUID } from "node:crypto";
-import { existsSync } from "node:fs";
+import { randomUUID } from "node:crypto";
 
-import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 
-import { createAiConsentService } from "@/features/ai/consent-service";
+import { toImportReviewView } from "@/domain/import/review-view";
 import { createDashboardService } from "@/features/dashboard/dashboard-service";
 import { ImportServiceError } from "@/features/import/import-errors";
 import { createImportReviewService } from "@/features/import/import-review-service";
@@ -18,85 +16,40 @@ import { parseInThread } from "@/server/documents/parse-in-thread";
 import { PRIVATE_STORAGE_BUCKET } from "@/server/storage/constants";
 import { resolveMalwareScanner, type MalwareScanner } from "@/server/storage/malware-scanner";
 import { SupabaseStorageAdapter } from "@/server/storage/supabase-storage-adapter";
-import { getSupabaseAdminConfig } from "@/server/supabase/config";
-import type { Database } from "@/server/supabase/database.types";
 
 import { runAiWorkerOnce } from "../../workers/ai-worker.ts";
 import { runImportWorkerOnce, type ImportWorkerOptions } from "../../workers/import-worker.ts";
 import { createSupabaseAiWorkerGateway } from "../../workers/supabase-ai-gateway.ts";
 import { createSupabaseImportWorkerGateway } from "../../workers/supabase-import-gateway.ts";
 import { CV_LINES, cvPdf, PDF_MIME, rulesCvPdf } from "../import-fixtures";
-import { assignAiPlan } from "./ai-usage-support";
+import {
+  createAccount, getAdmin, getAdminConfig, setupHarness, signIn, teardownHarness,
+  type Account, type Client,
+} from "./support/harness";
 
 const CONTENT_SENTINEL = "WP-PRIVATE-IMPORT-SENTINEL";
 const FILENAME_SENTINEL = `cv-WP-FILENAME-SENTINEL-${randomUUID()}.pdf`;
 
-type Client = SupabaseClient<Database>;
-type Account = {
-  id: string;
-  email: string;
-  password: string;
-  client: Client;
-  imports: ReturnType<typeof createImportService>;
-  review: ReturnType<typeof createImportReviewService>;
-};
-
 let admin: Client;
-let adminConfig: { url: string; secretKey: string };
 let importGateway: ReturnType<typeof createSupabaseImportWorkerGateway>;
 let aiGateway: ReturnType<typeof createSupabaseAiWorkerGateway>;
 let scanner: MalwareScanner;
-let ownerA: Account;
-let ownerB: Account;
-const users: string[] = [];
 /** Everything the suite could print or return besides owner rows: checked for sentinels at the end. */
 const observed: string[] = [];
 const consoleSpies: Array<ReturnType<typeof vi.spyOn>> = [];
 
 const renderer = resolveDocxRenderer({ mode: "fake", nodeEnv: "test", countPdfPages: async () => ({ status: "error", code: "PAGE_COUNT_UNAVAILABLE" }) });
 
-function newClient(): Client {
-  return createClient<Database>(adminConfig.url, process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!, {
-    auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false },
-  });
-}
-
-async function accountFor(id: string, email: string, password: string): Promise<Account> {
-  const client = newClient();
-  if ((await client.auth.signInWithPassword({ email, password })).error) throw new Error("import-commit fixture sign-in failed");
-  return {
-    id, email, password, client,
-    imports: createImportService({ client, admin, storage: new SupabaseStorageAdapter(admin), actorId: id }),
-    review: createImportReviewService({ client }),
-  };
-}
-
 /** Another session of the same owner: a separate connection for race scenarios. */
 async function secondSession(acc: Account): Promise<Account> {
-  return accountFor(acc.id, acc.email, acc.password);
-}
-
-async function createAccount(label: string, options: { onboarded: boolean; consent?: boolean }): Promise<Account> {
-  const email = `import-commit-${label}-${randomUUID()}@workpulse.test`;
-  const password = randomBytes(18).toString("base64url") + "Aa1!";
-  const created = await admin.auth.admin.createUser({ email, password, email_confirm: true });
-  if (created.error || !created.data.user) throw new Error("import-commit fixture creation failed");
-  users.push(created.data.user.id);
-  assignAiPlan(created.data.user.id, "unlimited");
-  const account = await accountFor(created.data.user.id, email, password);
-  const { data } = await account.client.from("profiles").select("revision").eq("id", account.id).single();
-  if (options.consent !== false) {
-    const consent = await createAiConsentService(account.client).setConsent({ expectedRevision: data!.revision, consented: true });
-    void consent;
-  }
-  if (options.onboarded) {
-    const { data: profile } = await account.client.from("profiles").select("revision").eq("id", account.id).single();
-    const done = await account.client.rpc("complete_onboarding", {
-      p_display_name: `Owner ${label}`, p_locale: "id", p_timezone: "Asia/Jakarta", p_expected_revision: profile!.revision,
-    });
-    if (done.error) throw new Error("import-commit onboarding fixture failed");
-  }
-  return account;
+  const res = await signIn(acc);
+  if (res.error) throw new Error("import-commit fixture sign-in failed");
+  return {
+    ...acc,
+    client: res.client,
+    imports: createImportService({ client: res.client, admin, storage: new SupabaseStorageAdapter(admin), actorId: acc.id }),
+    importReview: createImportReviewService({ client: res.client }),
+  };
 }
 
 function body(bytes: Uint8Array) {
@@ -158,6 +111,16 @@ async function reviewBatch(acc: Account, custom: string[] | null = null, scenari
   return view.batchId!;
 }
 
+async function canonicalCountsByTable(acc: Account) {
+  const counts = { experiences: 0, education: 0, certifications: 0, skills: 0, achievements: 0 };
+  for (const table of ["experiences", "education", "certifications", "skills", "achievements"] as const) {
+    const { count, error } = await acc.client.from(table).select("id", { count: "exact", head: true }).eq("user_id", acc.id);
+    if (error) throw new Error("count unavailable");
+    counts[table] = count ?? 0;
+  }
+  return counts;
+}
+
 async function canonicalCount(acc: Account): Promise<number> {
   let total = 0;
   for (const table of ["experiences", "education", "certifications", "skills", "projects", "activities", "achievements"] as const) {
@@ -215,30 +178,30 @@ async function failure(promise: Promise<unknown>): Promise<ImportServiceError> {
 const outcomeCode = (result: PromiseSettledResult<unknown>) =>
   result.status === "fulfilled" ? "ok" : (result.reason instanceof ImportServiceError ? result.reason.code : "UNEXPECTED");
 
+let ownerA: Account;
+let ownerB: Account;
+
+beforeAll(async () => {
+  setupHarness();
+  admin = getAdmin();
+  const config = getAdminConfig();
+  importGateway = createSupabaseImportWorkerGateway(config);
+  aiGateway = createSupabaseAiWorkerGateway(config);
+  scanner = resolveMalwareScanner({ mode: "clamav", clamdHost: "127.0.0.1", clamdPort: 13310 });
+  for (const method of ["log", "info", "warn", "error", "debug"] as const) {
+    consoleSpies.push(vi.spyOn(console, method).mockImplementation((...args: unknown[]) => { record(args.map(String).join(" ")); }));
+  }
+});
+
+afterAll(async () => {
+  for (const spy of consoleSpies) spy.mockRestore();
+  await teardownHarness();
+});
+
 describe("T16 import commit against local Supabase, Storage and ClamAV", () => {
   beforeAll(async () => {
-    if (existsSync(".env.local")) process.loadEnvFile(".env.local");
-    const config = getSupabaseAdminConfig();
-    if (!config || !process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY) throw new Error("Local Supabase environment required");
-    adminConfig = config;
-    admin = createClient<Database>(config.url, config.secretKey, { auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false } });
-    importGateway = createSupabaseImportWorkerGateway(config);
-    aiGateway = createSupabaseAiWorkerGateway(config);
-    scanner = resolveMalwareScanner({ mode: "clamav", clamdHost: "127.0.0.1", clamdPort: 13310 });
-    for (const method of ["log", "info", "warn", "error", "debug"] as const) {
-      consoleSpies.push(vi.spyOn(console, method).mockImplementation((...args: unknown[]) => { record(args.map(String).join(" ")); }));
-    }
-    ownerA = await createAccount("a", { onboarded: true });
-    ownerB = await createAccount("b", { onboarded: true });
-  });
-
-  afterAll(async () => {
-    for (const spy of consoleSpies) spy.mockRestore();
-    for (const id of users) {
-      const names = await importObjects(id);
-      if (names.length) await admin.storage.from(PRIVATE_STORAGE_BUCKET).remove(names.map((name) => `${id}/import/${name}`));
-      await admin.auth.admin.deleteUser(id);
-    }
+    ownerA = await createAccount("a", { onboard: true, locale: "id", consent: true, aiPlan: "unlimited", prefix: "import-commit" });
+    ownerB = await createAccount("b", { onboard: true, locale: "id", consent: true, aiPlan: "unlimited", prefix: "import-commit" });
   });
 
   it("1. Indonesian CV with overlapping employment: edit, map, confirm once, then commit atomically and idempotently", async () => {
@@ -255,20 +218,20 @@ describe("T16 import commit against local Supabase, Storage and ClamAV", () => {
     const confirmTarget = achievements.find((item) => String(payloadOf(item).title).startsWith("Menurunkan"))!;
     const draftTarget = achievements.find((item) => String(payloadOf(item).title).startsWith("Menyusun"))!;
 
-    await ownerA.review.updateItem({ item_id: experience("PT Sentinel Nusantara").id, expected_revision: 1, payload_patch: { role_title: "Analis Data Senior" } });
-    await ownerA.review.updateItem({ item_id: skill("SQL").id, expected_revision: 1, action: "map", target_id: existingSkill.id });
-    await ownerA.review.updateItem({
+    await ownerA.importReview.updateItem({ item_id: experience("PT Sentinel Nusantara").id, expected_revision: 1, payload_patch: { role_title: "Analis Data Senior" } });
+    await ownerA.importReview.updateItem({ item_id: skill("SQL").id, expected_revision: 1, action: "map", target_id: existingSkill.id });
+    await ownerA.importReview.updateItem({
       item_id: confirmTarget.id, expected_revision: 1, action: "create", confirm_requested: true,
       payload_patch: { contribution: "Menyusun laporan otomatis", outcome: "Waktu laporan turun dari 5 ke 2 jam", achieved_on: "2021-06-15" },
     });
     // Persisted review choices survive a fresh read.
     const reread = (await items(batchId)).find((item) => item.id === skill("SQL").id)!;
     expect(reread).toMatchObject({ action: "map", target_id: existingSkill.id });
-    expect(await ownerA.review.validate(batchId)).toEqual([]);
+    expect(await ownerA.importReview.validate(batchId)).toEqual([]);
 
     const before = await canonicalCount(ownerA);
     const revision = (await batchRow(batchId)).revision;
-    const result = await ownerA.review.commit({ batch_id: batchId, expected_revision: revision });
+    const result = await ownerA.importReview.commit({ batch_id: batchId, expected_revision: revision });
     record(result);
     expect(result.counts).toMatchObject({
       experience: { created: 2, mapped: 0, skipped: 0 }, education: { created: 1, mapped: 0, skipped: 0 },
@@ -307,7 +270,7 @@ describe("T16 import commit against local Supabase, Storage and ClamAV", () => {
     expect(titles).toContain(confirmed.title);
     expect(titles).not.toContain(draft.title);
 
-    const again = await ownerA.review.commit({ batch_id: batchId, expected_revision: 1 });
+    const again = await ownerA.importReview.commit({ batch_id: batchId, expected_revision: 1 });
     expect(again).toEqual(result);
     expect(await canonicalCount(ownerA)).toBe(before + 7);
     expect(await batchRow(batchId)).toMatchObject({ status: "committed" });
@@ -318,7 +281,7 @@ describe("T16 import commit against local Supabase, Storage and ClamAV", () => {
     const sessions = await Promise.all([1, 2, 3].map(() => secondSession(ownerA)));
     const before = await canonicalCount(ownerA);
     const revision = (await batchRow(batchId)).revision;
-    const settled = await Promise.allSettled(sessions.map((session) => session.review.commit({ batch_id: batchId, expected_revision: revision })));
+    const settled = await Promise.allSettled(sessions.map((session) => session.importReview.commit({ batch_id: batchId, expected_revision: revision })));
     expect(settled.map(outcomeCode)).toEqual(["ok", "ok", "ok"]);
     const results = settled.map((entry) => (entry as PromiseFulfilledResult<unknown>).value);
     expect(results[1]).toEqual(results[0]);
@@ -332,7 +295,7 @@ describe("T16 import commit against local Supabase, Storage and ClamAV", () => {
     const staged = await items(batchId);
     const before = { count: await canonicalCount(ownerA), profile: await profileState(ownerA) };
     const revision = (await batchRow(batchId)).revision;
-    const error = await failure(ownerA.review.commit({ batch_id: batchId, expected_revision: revision }));
+    const error = await failure(ownerA.importReview.commit({ batch_id: batchId, expected_revision: revision }));
     expect(error.code).toBe("ITEM_INVALID");
     const experienceItem = staged.find((item) => item.entity_type === "experience")!;
     expect(error.itemErrors).toContainEqual({ item_id: experienceItem.id, field: "role_title", code: "REQUIRED" });
@@ -341,10 +304,10 @@ describe("T16 import commit against local Supabase, Storage and ClamAV", () => {
     expect({ revision: profile.revision, onboarding: profile.onboarding_completed_at }).toEqual({ revision: before.profile.revision, onboarding: before.profile.onboarding_completed_at });
     expect(await batchRow(batchId)).toMatchObject({ status: "review", committed_at: null, commit_result: null });
     expect((await items(batchId)).every((item) => item.committed_id === null)).toBe(true);
-    expect(await ownerA.review.validate(batchId)).toEqual(error.itemErrors);
+    expect(await ownerA.importReview.validate(batchId)).toEqual(error.itemErrors);
 
-    const skipped = await ownerA.review.updateItem({ item_id: experienceItem.id, expected_revision: experienceItem.revision, payload_patch: { role_title: "Analis Tambahan" } });
-    const result = await ownerA.review.commit({ batch_id: batchId, expected_revision: skipped.batchRevision });
+    const skipped = await ownerA.importReview.updateItem({ item_id: experienceItem.id, expected_revision: experienceItem.revision, payload_patch: { role_title: "Analis Tambahan" } });
+    const result = await ownerA.importReview.commit({ batch_id: batchId, expected_revision: skipped.batchRevision });
     expect(result.counts.experience.created).toBe(1);
     expect(await canonicalCount(ownerA)).toBe(before.count + 2);
   });
@@ -356,38 +319,38 @@ describe("T16 import commit against local Supabase, Storage and ClamAV", () => {
     const staged = await items(batchId);
     const skillItem = staged.find((item) => item.entity_type === "skill")!;
     const experienceItem = staged.find((item) => item.entity_type === "experience")!;
-    expect((await failure(ownerA.review.updateItem({ item_id: skillItem.id, expected_revision: 1, action: "map", target_id: foreign.id }))).code).toBe("TARGET_INVALID");
-    expect((await failure(ownerA.review.updateItem({ item_id: skillItem.id, expected_revision: 1, action: "map", target_id: randomUUID() }))).code).toBe("TARGET_INVALID");
-    expect((await failure(ownerA.review.updateItem({ item_id: skillItem.id, expected_revision: 1, action: "map", target_id: mine.id }))).code).toBe("TARGET_INVALID");
+    expect((await failure(ownerA.importReview.updateItem({ item_id: skillItem.id, expected_revision: 1, action: "map", target_id: foreign.id }))).code).toBe("TARGET_INVALID");
+    expect((await failure(ownerA.importReview.updateItem({ item_id: skillItem.id, expected_revision: 1, action: "map", target_id: randomUUID() }))).code).toBe("TARGET_INVALID");
+    expect((await failure(ownerA.importReview.updateItem({ item_id: skillItem.id, expected_revision: 1, action: "map", target_id: mine.id }))).code).toBe("TARGET_INVALID");
 
-    const mapped = await ownerA.review.updateItem({ item_id: experienceItem.id, expected_revision: 1, action: "map", target_id: mine.id });
+    const mapped = await ownerA.importReview.updateItem({ item_id: experienceItem.id, expected_revision: 1, action: "map", target_id: mine.id });
     await ownerA.client.rpc("delete_experience", { p_experience_id: mine.id, p_expected_revision: mine.revision });
     const before = await canonicalCount(ownerA);
-    const blocked = await failure(ownerA.review.commit({ batch_id: batchId, expected_revision: mapped.batchRevision }));
+    const blocked = await failure(ownerA.importReview.commit({ batch_id: batchId, expected_revision: mapped.batchRevision }));
     expect(blocked.code).toBe("ITEM_INVALID");
     expect(blocked.itemErrors).toContainEqual({ item_id: experienceItem.id, field: "target_id", code: "TARGET_UNAVAILABLE" });
     expect(await canonicalCount(ownerA)).toBe(before);
 
     const target = await createExperience(ownerA, "PT Target Tetap", "Staf");
-    const remapped = await ownerA.review.updateItem({ item_id: experienceItem.id, expected_revision: mapped.itemRevision, action: "map", target_id: target.id });
-    const result = await ownerA.review.commit({ batch_id: batchId, expected_revision: remapped.batchRevision });
+    const remapped = await ownerA.importReview.updateItem({ item_id: experienceItem.id, expected_revision: mapped.itemRevision, action: "map", target_id: target.id });
+    const result = await ownerA.importReview.commit({ batch_id: batchId, expected_revision: remapped.batchRevision });
     expect(result.counts.experience).toEqual({ created: 0, mapped: 1, skipped: 0 });
     const { data: after } = await ownerA.client.from("experiences").select("*").eq("id", target.id).single();
     expect(after).toEqual(target);
   });
 
   it("5. a new user completes onboarding through the commit, and only with a real name", async () => {
-    const fresh = await createAccount("new", { onboarded: false });
+    const fresh = await createAccount("new", { onboard: false, consent: true, aiPlan: "unlimited", prefix: "import-commit" });
     const batchId = await reviewBatch(fresh, ["EXP|Onboarding Nusantara|Analis|2020|2021"]);
     const revision = (await batchRow(batchId)).revision;
-    expect((await failure(fresh.review.commit({ batch_id: batchId, expected_revision: revision }))).code).toBe("ONBOARDING_REQUIRED");
-    expect((await failure(fresh.review.commit({
+    expect((await failure(fresh.importReview.commit({ batch_id: batchId, expected_revision: revision }))).code).toBe("ONBOARDING_REQUIRED");
+    expect((await failure(fresh.importReview.commit({
       batch_id: batchId, expected_revision: revision, onboarding: { display_name: "Pending Onboarding", locale: "id", timezone: "Asia/Jakarta" },
     }))).code).toBe("ONBOARDING_INVALID");
     expect((await profileState(fresh)).onboarding_completed_at).toBeNull();
     expect(await canonicalCount(fresh)).toBe(0);
 
-    const result = await fresh.review.commit({
+    const result = await fresh.importReview.commit({
       batch_id: batchId, expected_revision: revision, onboarding: { display_name: "Dewi Nyata", locale: "id", timezone: "Asia/Jakarta" },
     });
     expect(result.onboarding_completed).toBe(true);
@@ -405,8 +368,8 @@ describe("T16 import commit against local Supabase, Storage and ClamAV", () => {
     const [committer, editor] = await Promise.all([secondSession(ownerA), secondSession(ownerA)]);
     const before = await canonicalCount(ownerA);
     const settled = await Promise.allSettled([
-      committer.review.commit({ batch_id: batchId, expected_revision: revision }),
-      editor.review.updateItem({ item_id: experienceItem.id, expected_revision: 1, action: "skip" }),
+      committer.importReview.commit({ batch_id: batchId, expected_revision: revision }),
+      editor.importReview.updateItem({ item_id: experienceItem.id, expected_revision: 1, action: "skip" }),
     ]);
     const codes = settled.map(outcomeCode);
     const allowed = [["ok", "NOT_REVIEWABLE"], ["STALE", "ok"]];
@@ -421,7 +384,7 @@ describe("T16 import commit against local Supabase, Storage and ClamAV", () => {
     const [committer, canceller] = await Promise.all([secondSession(ownerA), secondSession(ownerA)]);
     const before = await canonicalCount(ownerA);
     const settled = await Promise.allSettled([
-      committer.review.commit({ batch_id: batchId, expected_revision: revision }),
+      committer.importReview.commit({ batch_id: batchId, expected_revision: revision }),
       canceller.imports.cancel(batchId),
     ]);
     const codes = settled.map(outcomeCode);
@@ -436,10 +399,10 @@ describe("T16 import commit against local Supabase, Storage and ClamAV", () => {
     const batchId = await reviewBatch(ownerA, ["EXP|Balapan Tiga|Analis|2013|2014", "ACH|Membangun sistem balapan|Balapan Tiga"]);
     const staged = await items(batchId);
     const experienceItem = staged.find((item) => item.entity_type === "experience")!;
-    const mapped = await ownerA.review.updateItem({ item_id: experienceItem.id, expected_revision: 1, action: "map", target_id: target.id });
+    const mapped = await ownerA.importReview.updateItem({ item_id: experienceItem.id, expected_revision: 1, action: "map", target_id: target.id });
     const [committer, deleter] = await Promise.all([secondSession(ownerA), secondSession(ownerA)]);
     const settled = await Promise.allSettled([
-      committer.review.commit({ batch_id: batchId, expected_revision: mapped.batchRevision }),
+      committer.importReview.commit({ batch_id: batchId, expected_revision: mapped.batchRevision }),
       (async () => {
         const { error } = await deleter.client.rpc("delete_experience", { p_experience_id: target.id, p_expected_revision: target.revision });
         if (error) throw new ImportServiceError("UNAVAILABLE");
@@ -455,7 +418,7 @@ describe("T16 import commit against local Supabase, Storage and ClamAV", () => {
   it("7. after commit the purge clears staged text but keeps mappings, and the achievement keeps its excerpt", async () => {
     const batchId = await reviewBatch(ownerA, ["EXP|Retensi Nusantara|Analis|2012|2013", "ACH|Menyusun arsip retensi|Retensi Nusantara"]);
     const revision = (await batchRow(batchId)).revision;
-    const result = await ownerA.review.commit({ batch_id: batchId, expected_revision: revision });
+    const result = await ownerA.importReview.commit({ batch_id: batchId, expected_revision: revision });
     expect(result.counts.achievement.created).toBe(1);
     const committedRows = (await items(batchId)).filter((item) => item.committed_id !== null);
     const achievementItem = committedRows.find((item) => item.entity_type === "achievement")!;
@@ -474,16 +437,16 @@ describe("T16 import commit against local Supabase, Storage and ClamAV", () => {
     const { data: achievement } = await ownerA.client.from("achievements").select("source_excerpt, origin").eq("id", achievementItem.committed_id!).single();
     expect(achievement).toEqual({ source_excerpt: excerpt, origin: "import" });
     // A repeated commit after the purge still answers with the first result.
-    expect(await ownerA.review.commit({ batch_id: batchId, expected_revision: 1 })).toEqual(result);
+    expect(await ownerA.importReview.commit({ batch_id: batchId, expected_revision: 1 })).toEqual(result);
   });
 
   it("8. another account cannot update, validate or commit a batch, and clients cannot write import tables", async () => {
     const batchId = await reviewBatch(ownerA, ["EXP|Isolasi Nusantara|Analis|2011|2012"]);
     const staged = await items(batchId);
     const revision = (await batchRow(batchId)).revision;
-    expect((await failure(ownerB.review.commit({ batch_id: batchId, expected_revision: revision }))).code).toBe("NOT_FOUND");
-    expect((await failure(ownerB.review.validate(batchId))).code).toBe("NOT_FOUND");
-    expect((await failure(ownerB.review.updateItem({ item_id: staged[0]!.id, expected_revision: 1, action: "skip" }))).code).toBe("NOT_FOUND");
+    expect((await failure(ownerB.importReview.commit({ batch_id: batchId, expected_revision: revision }))).code).toBe("NOT_FOUND");
+    expect((await failure(ownerB.importReview.validate(batchId))).code).toBe("NOT_FOUND");
+    expect((await failure(ownerB.importReview.updateItem({ item_id: staged[0]!.id, expected_revision: 1, action: "skip" }))).code).toBe("NOT_FOUND");
     expect((await ownerA.client.from("import_items").update({ action: "skip" }).eq("id", staged[0]!.id)).error).not.toBeNull();
     expect((await ownerA.client.from("import_batches").update({ status: "committed" }).eq("id", batchId)).error).not.toBeNull();
     expect((await ownerA.client.from("import_items").insert({ user_id: ownerA.id, batch_id: batchId, entity_type: "skill", ordinal: 99 })).error).not.toBeNull();
@@ -494,7 +457,7 @@ describe("T16 import commit against local Supabase, Storage and ClamAV", () => {
   });
 
   it("T26. a rules batch without consent: review, edit, commit with onboarding, then purge text and object", async () => {
-    const fresh = await createAccount("rules", { onboarded: false, consent: false });
+    const fresh = await createAccount("rules", { onboard: false, consent: false, aiPlan: "unlimited", prefix: "import-commit" });
     const view = await upload(fresh, rulesCvPdf(), "rules");
     const row = await drive(view.batchId!);
     expect(row).toMatchObject({ status: "review", extraction_mode: "rules" });
@@ -502,9 +465,9 @@ describe("T16 import commit against local Supabase, Storage and ClamAV", () => {
     const experienceItem = staged.find((item) => item.entity_type === "experience")!;
     // Rules never guess the kind of employment, so the user picks it in review.
     expect(payloadOf(experienceItem).kind).toBeNull();
-    const saved = await fresh.review.updateItem({ item_id: experienceItem.id, expected_revision: 1, payload_patch: { kind: "employment" } });
-    expect(await fresh.review.validate(view.batchId!)).toEqual([]);
-    const result = await fresh.review.commit({
+    const saved = await fresh.importReview.updateItem({ item_id: experienceItem.id, expected_revision: 1, payload_patch: { kind: "employment" } });
+    expect(await fresh.importReview.validate(view.batchId!)).toEqual([]);
+    const result = await fresh.importReview.commit({
       batch_id: view.batchId!, expected_revision: saved.batchRevision,
       onboarding: { display_name: "Rina Fiktif", locale: "en", timezone: "Asia/Jakarta" },
     });
@@ -534,5 +497,142 @@ describe("T16 import commit against local Supabase, Storage and ClamAV", () => {
     expect(joined).not.toMatch(/cv-WP-FILENAME/);
     expect(joined).not.toContain("WP-RULES-PRIVATE-SENTINEL");
     expect(joined).not.toContain("PT Contoh Rekaan");
+  });
+});
+
+describe("T17 import review read model against local Supabase, Storage and ClamAV", () => {
+  let revA: Account;
+  let revB: Account;
+
+  beforeAll(async () => {
+    revA = await createAccount("rev-a", { onboard: true, locale: "id", consent: true, aiPlan: "unlimited", prefix: "import-review" });
+    revB = await createAccount("rev-b", { onboard: true, locale: "id", consent: true, aiPlan: "unlimited", prefix: "import-review" });
+  });
+
+  it("1. loads groups, excerpts and revisions; map options are only the owner's records", async () => {
+    const skillA = await createSkill(revA, "SQL");
+    const experienceA = await createExperience(revA, "PT Lama Sentosa", "Staf");
+    const skillB = await createSkill(revB, "SQL");
+    const experienceB = await createExperience(revB, "B-ONLY-ORG", "Staf B");
+    const batchId = await reviewBatch(revA);
+
+    const snapshot = await revA.importViews.getReviewView(batchId);
+    const view = toImportReviewView(snapshot);
+    expect(view.state).toBe("review");
+    expect(view.groups.map((group) => group.type)).toEqual(["experience", "education", "certification", "skill", "achievement"]);
+    expect(view.groups[0]!.candidates.map((candidate) => candidate.excerpt)).toEqual([
+      "EXP|PT Sentinel Nusantara|Analis Data|2019|2022", "EXP|WP Labs|Data Lead|2021|",
+    ]);
+    expect(view.groups[0]!.candidates.every((candidate) => candidate.revision >= 1 && candidate.action === "create")).toBe(true);
+    expect(view.summary.byType.experience.create).toBe(2);
+    expect(view.revision).toBe((await batchRow(batchId)).revision);
+
+    // Existing SQL: blocking duplicate from validation with a Map target; the owner's records only.
+    const sql = view.groups.find((group) => group.type === "skill")!.candidates.find((candidate) => candidate.fields[0]!.value === "SQL")!;
+    expect(sql.duplicate).toMatchObject({ source: "validation", targetId: skillA.id, blocking: true });
+    const ids = JSON.stringify(snapshot.targets);
+    expect(ids).toContain(skillA.id);
+    expect(ids).toContain(experienceA.id);
+    expect(ids).not.toContain(skillB.id);
+    expect(ids).not.toContain(experienceB.id);
+    expect(ids).not.toContain("B-ONLY-ORG");
+    expect(view.canCommit).toBe(false);
+    expect(view.commitBlockers).toEqual([{ kind: "validation", count: 1 }]);
+    await revA.importReview.updateItem({ item_id: sql.id, expected_revision: sql.revision, action: "skip" });
+  });
+
+  it("2. persists action, map target, patch and confirm: a fresh read shows the same choices and a higher batch revision", async () => {
+    const skillA = await createSkill(revA, "Kotlin");
+    const batchId = await reviewBatch(revA);
+    const first = toImportReviewView(await revA.importViews.getReviewView(batchId));
+    const candidates = first.groups.flatMap((group) => group.candidates);
+    const role = candidates.find((candidate) => candidate.type === "experience")!;
+    const achievement = candidates.find((candidate) => candidate.type === "achievement")!;
+    const stat = candidates.find((candidate) => candidate.type === "skill" && candidate.fields[0]!.value === "Statistika")!;
+
+    await revA.importReview.updateItem({ item_id: role.id, expected_revision: role.revision, payload_patch: { role_title: "Analis Senior" } });
+    await revA.importReview.updateItem({ item_id: stat.id, expected_revision: stat.revision, action: "map", target_id: skillA.id });
+    expect(achievement.confirm.canConfirm).toBe(false);
+    await revA.importReview.updateItem({
+      item_id: achievement.id, expected_revision: achievement.revision, confirm_requested: true,
+      payload_patch: { contribution: "Menyusun laporan otomatis", outcome: "Waktu laporan turun", achieved_on: "2021-06-15" },
+    });
+
+    const second = toImportReviewView(await revA.importViews.getReviewView(batchId));
+    const again = second.groups.flatMap((group) => group.candidates);
+    expect(again.find((c) => c.id === role.id)!.fields.find((f) => f.name === "role_title")!.value).toBe("Analis Senior");
+    expect(again.find((c) => c.id === stat.id)).toMatchObject({ action: "map", targetId: skillA.id });
+    expect(again.find((c) => c.id === achievement.id)).toMatchObject({ confirmRequested: true, confirm: { canConfirm: true, requested: true } });
+    expect(second.revision).toBeGreaterThan(first.revision);
+    expect(second.summary.confirmedAchievements).toBe(1);
+    // The pre-existing SQL skill of owner A is still a validation error until it is mapped or skipped.
+    for (const error of second.errorSummary) expect(error.field).toBe("name");
+  });
+
+  it("3. two edits on the same revision: the second is STALE and the saved value is not overwritten", async () => {
+    const batchId = await reviewBatch(revA);
+    const view = toImportReviewView(await revA.importViews.getReviewView(batchId));
+    const role = view.groups[0]!.candidates[0]!;
+    await revA.importReview.updateItem({ item_id: role.id, expected_revision: role.revision, payload_patch: { role_title: "Pertama" } });
+    const stale = await failure(revA.importReview.updateItem({ item_id: role.id, expected_revision: role.revision, payload_patch: { role_title: "Kedua" } }));
+    expect(stale.code).toBe("STALE");
+    const saved = toImportReviewView(await revA.importViews.getReviewView(batchId)).groups[0]!.candidates[0]!;
+    expect(saved.fields.find((f) => f.name === "role_title")!.value).toBe("Pertama");
+    expect(saved.revision).toBe(role.revision + 1);
+  });
+
+  it("4. commit shows the stored result equal to real row counts, is idempotent and leaves a mapped target untouched", async () => {
+    const skillA = await createSkill(revA, "Scala");
+    const batchId = await reviewBatch(revA);
+    let view = toImportReviewView(await revA.importViews.getReviewView(batchId));
+    for (const candidate of view.groups.flatMap((group) => group.candidates)) {
+      if (candidate.type === "skill" && candidate.fields[0]!.value === "SQL") {
+        await revA.importReview.updateItem({ item_id: candidate.id, expected_revision: candidate.revision, action: "skip" });
+      }
+      if (candidate.type === "skill" && candidate.fields[0]!.value === "Statistika") {
+        await revA.importReview.updateItem({ item_id: candidate.id, expected_revision: candidate.revision, action: "map", target_id: skillA.id });
+      }
+    }
+    view = toImportReviewView(await revA.importViews.getReviewView(batchId));
+    expect(view.canCommit).toBe(true);
+    const targetBefore = JSON.stringify((await revA.client.from("skills").select("*").eq("id", skillA.id).single()).data);
+    const before = await canonicalCountsByTable(revA);
+
+    const result = await revA.importReview.commit({ batch_id: batchId, expected_revision: view.revision });
+    const after = await canonicalCountsByTable(revA);
+    expect(after.experiences - before.experiences).toBe(result.counts.experience.created);
+    expect(after.education - before.education).toBe(result.counts.education.created);
+    expect(after.certifications - before.certifications).toBe(result.counts.certification.created);
+    expect(after.skills - before.skills).toBe(result.counts.skill.created);
+    expect(after.achievements - before.achievements).toBe(result.counts.achievement.created);
+    expect(result.counts.skill).toEqual({ created: 0, mapped: 1, skipped: 1 });
+
+    const committed = toImportReviewView(await revA.importViews.getReviewView(batchId));
+    expect(committed.state).toBe("committed");
+    expect(committed.groups).toEqual([]);
+    const { batch_id: _batchId, committed_at: _committedAt, ...stored } = result;
+    void _batchId; void _committedAt;
+    expect(committed.result).toEqual(stored);
+
+    expect(await revA.importReview.commit({ batch_id: batchId, expected_revision: 1 })).toEqual(result);
+    expect(await canonicalCountsByTable(revA)).toEqual(after);
+    expect(JSON.stringify((await revA.client.from("skills").select("*").eq("id", skillA.id).single()).data)).toBe(targetBefore);
+  });
+
+  it("5. another account cannot read the view of a batch it does not own", async () => {
+    const batchId = await reviewBatch(revA);
+    const foreign = await failure(revB.importViews.getReviewView(batchId));
+    const missing = await failure(revB.importViews.getReviewView(randomUUID()));
+    expect(foreign.code).toBe("NOT_FOUND");
+    expect(missing.code).toBe("NOT_FOUND");
+    expect(foreign.messageKey).toBe(missing.messageKey);
+    expect((await failure(revB.importViews.getReviewView("not-a-uuid"))).code).toBe("NOT_FOUND");
+  });
+
+  it("6. log hygiene: errors, results and console output never carry CV text or file names", () => {
+    const dump = observed.join("\n");
+    expect(dump).not.toContain(CONTENT_SENTINEL);
+    expect(dump).not.toContain("FILENAME-SENTINEL");
+    expect(dump).not.toContain("Sentinel Nusantara");
   });
 });

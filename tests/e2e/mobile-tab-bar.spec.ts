@@ -1,11 +1,10 @@
 import { randomUUID } from "node:crypto";
-import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page, type TestInfo } from "@playwright/test";
 
 import { expectNoWcagViolations } from "./helpers/accessibility";
-import { createUser, removeUsers, seedCareer, signIn, type Career, type User } from "./helpers/release-fixture";
+import { createUser, removeUsers, seedCareer, storageStateFor, writeVerificationShot, type Career, type User } from "./helpers/fixture";
 
 // T27 plan section 1: the mobile tab bar, header, composer sheet and More menu at 360 px against a production build.
 // T31 turns the bar into a floating capsule that narrows when compact (docs/verification/T31-implementation-plan.md).
@@ -47,8 +46,13 @@ function header(page: Page): Locator {
 }
 
 async function shot(page: Page, name: string): Promise<void> {
-  mkdirSync(SHOTS, { recursive: true });
-  await page.screenshot({ path: join(SHOTS, `${name}.png`), animations: "disabled", mask: [page.getByText(user.email)], maskColor: "#8a8a8a" });
+  await writeVerificationShot(page, join(SHOTS, `${name}.png`), { animations: "disabled", mask: [page.getByText(user.email)], maskColor: "#8a8a8a" });
+}
+
+async function openSignedIn(page: Page, testInfo: TestInfo, path: string): Promise<void> {
+  const state = await storageStateFor(page.context().browser()!, user, String(testInfo.project.use.baseURL));
+  await page.context().addCookies(state.cookies);
+  await page.goto(path);
 }
 
 async function setTheme(page: Page, theme: "light" | "dark"): Promise<void> {
@@ -97,9 +101,9 @@ async function draftNote(page: Page): Promise<string | null> {
   });
 }
 
-test("five tabs, the current tab, labels and header that follow the scroll", async ({ page }) => {
+test("five tabs, the current tab, labels and header that follow the scroll", async ({ page }, testInfo) => {
   await page.setViewportSize(PHONE);
-  await signIn(page, user, "/dashboard");
+  await openSignedIn(page, testInfo, "/dashboard");
   const bar = tabBar(page);
 
   // Acceptance 1: five controls in a fixed order, no drawer.
@@ -229,9 +233,9 @@ test("five tabs, the current tab, labels and header that follow the scroll", asy
   await expect.poll(() => header(page).evaluate((element) => getComputedStyle(element).transform)).toBe("none");
 });
 
-test("content is never under the bar and nothing scrolls sideways at 360 x 640", async ({ page }) => {
+test("content is never under the bar and nothing scrolls sideways at 360 x 640", async ({ page }, testInfo) => {
   await page.setViewportSize(PHONE);
-  await signIn(page, user, "/activity");
+  await openSignedIn(page, testInfo, "/activity");
   for (const route of ["/activity", "/projects", "/settings/profile", "/dashboard", `/projects/${career.projectId}`]) {
     await page.goto(route);
     await page.waitForLoadState("networkidle");
@@ -270,11 +274,11 @@ test("content is never under the bar and nothing scrolls sideways at 360 x 640",
   }
 });
 
-test("the composer opens focused, keeps the shared draft and saves in place", async ({ page }) => {
+test("the composer opens focused, keeps the shared draft and saves in place", async ({ page }, testInfo) => {
   const consoleText: string[] = [];
   page.on("console", (message) => consoleText.push(message.text()));
   await page.setViewportSize(PHONE);
-  await signIn(page, user, "/projects");
+  await openSignedIn(page, testInfo, "/projects");
   const sentinel = `T27 sentinel ${randomUUID()}`;
   const plus = tabBar(page).getByRole("button", { name: "Quick log", exact: true });
   const sheet = page.getByRole("dialog", { name: "Quick log" });
@@ -350,9 +354,9 @@ test("the composer opens focused, keeps the shared draft and saves in place", as
   expect(consoleText.filter((text) => text.includes(sentinel)), "the note never reaches the console").toEqual([]);
 });
 
-test("the More menu holds Achievements, Timeline, CV, theme and sign out", async ({ page }) => {
+test("the More menu holds Achievements, Timeline, CV, theme and sign out", async ({ page }, testInfo) => {
   await page.setViewportSize(PHONE);
-  await signIn(page, user, "/dashboard");
+  await openSignedIn(page, testInfo, "/dashboard");
   await expect(page.getByRole("button", { name: "Open more menu" })).toHaveCount(0);
   await page.goto("/settings/profile");
   await expect(header(page)).toContainText("Profile and settings");
@@ -381,9 +385,9 @@ test("the More menu holds Achievements, Timeline, CV, theme and sign out", async
   await expect(header(page)).toHaveAttribute("data-hidden", "true");
 });
 
-test("controls are at least 44 px, reduced motion turns transitions off, and 1440 px keeps the sidebar", async ({ page }) => {
+test("controls are at least 44 px, reduced motion turns transitions off, and 1440 px keeps the sidebar", async ({ page }, testInfo) => {
   await page.setViewportSize(PHONE);
-  await signIn(page, user, "/settings/profile");
+  await openSignedIn(page, testInfo, "/settings/profile");
   const small = await page.evaluate(() => [...document.querySelectorAll<HTMLElement>(".workspace-tab-bar a, .workspace-tab-bar button, .workspace-mobile-header button")]
     .map((element) => ({ name: element.textContent, ...element.getBoundingClientRect().toJSON() as DOMRect }))
     .filter((box) => box.width < 44 || box.height < 44));
@@ -417,9 +421,9 @@ test("controls are at least 44 px, reduced motion turns transitions off, and 144
   await expect(page.locator(".workspace-topbar").getByRole("link", { name: "Quick log", exact: true })).toHaveAttribute("href", "/activity/new");
 });
 
-test("at 768 px the capsule stops at 480 px and stays centred, and it narrows the same way", async ({ page }) => {
+test("at 768 px the capsule stops at 480 px and stays centred, and it narrows the same way", async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 768, height: 800 });
-  await signIn(page, user, "/activity");
+  await openSignedIn(page, testInfo, "/activity");
   await expect(page.locator("main")).toContainText("Catatan kerja nomor 20");
   await page.waitForLoadState("networkidle");
   const expanded = await capsule(page);
@@ -434,7 +438,7 @@ test("at 768 px the capsule stops at 480 px and stays centred, and it narrows th
 
 test("axe finds nothing on the bar, both sheets and Profile at 360 px in light and dark", async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 360, height: 800 });
-  await signIn(page, user, "/dashboard");
+  await openSignedIn(page, testInfo, "/dashboard");
   for (const theme of ["light", "dark"] as const) {
     await setTheme(page, theme);
     await page.goto("/dashboard");

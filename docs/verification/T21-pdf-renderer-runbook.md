@@ -88,10 +88,10 @@ above 80,000 therefore have no further effect.
 ## Verification
 
 ```powershell
-pnpm test:integration:cv-export
+pnpm test:integration tests/integration/cv-export.test.ts
 ```
 
-`tests/integration/cv-export-renderer-real.test.ts` fails loudly when the renderer is not reachable; it never falls
+The real Chromium renderer block in `tests/integration/cv-export.test.ts` fails loudly when the renderer is not reachable; it never falls
 back to the fake. Load `.env.local`, `SUPABASE_SECRET_KEY` and `WORKPULSE_PDF_GOTENBERG_URL=http://127.0.0.1:13401`
 in the same shell command as the suite. Local result at closeout: 2 files / 27 tests (7 against the real renderer: en
 and id CVs, a multipage CV, Han/Arabic/Devanagari names, an unreachable renderer).

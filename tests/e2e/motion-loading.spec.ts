@@ -1,15 +1,24 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { consent, createUser, removeUsers, seedCareer, signIn, type Career, type User } from "./helpers/release-fixture";
-import { verifyNavigationLoading, verifyQuickLogMotion } from "./helpers/motion-loading";
+
+import { consent, createUser, removeUsers, seedCareer, storageStateFor, type Career, type User } from "./helpers/fixture";
+import { verifyNavigationLoading, verifyPendingAndProgress, verifyQuickLogMotion } from "./helpers/motion-loading";
 
 let user: User;
+let progressUser: User;
 let career: Career;
+
 test.beforeAll(async () => {
   user = await createUser("t30-motion");
   career = await seedCareer(user);
   await consent(user);
+  progressUser = await createUser("t30-progress");
+  await consent(progressUser);
 });
-test.afterAll(async () => { if (user) await removeUsers([user]); });
+
+test.afterAll(async () => {
+  const created = [user, progressUser].filter(Boolean);
+  if (created.length > 0) await removeUsers(created);
+});
 
 async function pressWithoutClick(page: Page, control: Locator) {
   await control.scrollIntoViewIfNeeded();
@@ -23,9 +32,12 @@ async function pressWithoutClick(page: Page, control: Locator) {
 }
 
 for (const theme of ["light", "dark"] as const) {
-  test(`T30 native press on five button variants ${theme}`, async ({ page }, testInfo) => {
-    await page.context().addCookies([{ name: "wp-theme", value: theme, url: String(testInfo.project.use.baseURL) }]);
-    await signIn(page, user, "/activity/new");
+  test(`T30 native press on five button variants ${theme}`, async ({ page, browser }, testInfo) => {
+    const baseURL = String(testInfo.project.use.baseURL);
+    const state = await storageStateFor(browser, user, baseURL);
+    await page.context().addCookies(state.cookies);
+    await page.context().addCookies([{ name: "wp-theme", value: theme, url: baseURL }]);
+    await page.goto("/activity/new");
     await pressWithoutClick(page, page.locator("#quick-log-note-form .button-primary"));
     await pressWithoutClick(page, page.locator(".workspace-sidebar .button-secondary"));
     await pressWithoutClick(page, page.locator(".workspace-sidebar .ui-button-ghost"));
@@ -37,6 +49,10 @@ for (const theme of ["light", "dark"] as const) {
     await page.keyboard.press("Escape");
   });
 }
+
+test("T30 pending button, AI progress timers, and dialog motion accessibility", async ({ page }, testInfo) => {
+  await verifyPendingAndProgress(page, progressUser, testInfo, 1440, "light");
+});
 
 for (const theme of ["light", "dark"] as const) {
   for (const path of ["/dashboard", "/activity"] as const) {
@@ -58,7 +74,11 @@ for (const width of [360, 1440]) {
   });
 }
 
-test("T30 page entry excludes chrome, plays on client navigation only, and never replays painted server HTML", async ({ page }) => {
+test("T30 page entry excludes chrome, plays on client navigation only, and never replays painted server HTML", async ({ page, browser }, testInfo) => {
+  const baseURL = String(testInfo.project.use.baseURL);
+  const state = await storageStateFor(browser, user, baseURL);
+  await page.context().addCookies(state.cookies);
+  await page.clock.install();
   await page.addInitScript(() => {
     document.addEventListener("animationstart", (event) => {
       if (event.animationName === "ui-page-enter") {
@@ -67,20 +87,18 @@ test("T30 page entry excludes chrome, plays on client navigation only, and never
     });
   });
   const entries = () => page.evaluate(() => Number(sessionStorage.getItem("t30-page-entries") ?? 0));
-  await signIn(page, user, "/dashboard");
-  // Sign-in reaches the workspace by client navigation, which may enter once; count only from the document load.
+  await page.goto("/dashboard");
   await page.evaluate(() => sessionStorage.removeItem("t30-page-entries"));
-  // A document load paints the server HTML first; an entry animation after hydration would blink it (gate RV1).
   await page.goto("/activity");
   await expect(page.locator(".workspace-page-enter")).toHaveAttribute("data-page-enter", "false");
   await expect(page.locator(".workspace-sidebar .workspace-page-enter, .workspace-tab-bar .workspace-page-enter, .workspace-mobile-header .workspace-page-enter")).toHaveCount(0);
-  await page.waitForTimeout(300);
+  await page.clock.fastForward(300);
   const count = await entries();
   expect(count).toBe(0);
   await page.locator("#activity-filter-from").fill("2026-01-01");
   await page.locator(".workspace-filter-form button[type='submit']").click();
   await expect(page).toHaveURL(/\/activity\?from=2026-01-01/);
-  await page.waitForTimeout(300);
+  await page.clock.fastForward(300);
   expect(await entries()).toBe(count);
   await page.locator(".workspace-sidebar").getByRole("link", { name: "Projects", exact: true }).click();
   await expect(page).toHaveURL(/\/projects$/);

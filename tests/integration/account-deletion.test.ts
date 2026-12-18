@@ -44,7 +44,7 @@ import {
   sql,
   storageJobs,
   teardownHarness,
-} from "./account-deletion-support";
+} from "./support/harness";
 
 const LONG = 150_000;
 const durations: number[] = [];

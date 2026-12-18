@@ -11,8 +11,6 @@ type Client = SupabaseClient<Database>;
 type User = { id: string; email: string; password: string; client: Client };
 type SourceType = "experience" | "project" | "achievement" | "education" | "skill" | "certification";
 
-const BASE_URL = "http://127.0.0.1:3013";
-
 let admin: Client;
 let supabaseUrl: string;
 let publishableKey: string;
@@ -486,7 +484,7 @@ test("layout and accessibility with changed, deleted and unconfirmed items: 360 
   for (const [width, height] of [[360, 800], [1440, 900]] as const) {
     for (const theme of ["light", "dark"] as const) {
       await page.setViewportSize({ width, height });
-      await page.context().addCookies([{ name: "wp-theme", value: theme, url: BASE_URL }]);
+      await page.context().addCookies([{ name: "wp-theme", value: theme, url: String(testInfo.project.use.baseURL) }]);
       await page.goto("/cv");
       await expect(summary(page).getByRole("heading", { name: "4 items need review" })).toBeVisible();
       for (const name of ["Review change for Berubah", "Review change for Terhapus", "Review change for Dibuka ulang", "Review change for Profile"]) {

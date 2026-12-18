@@ -10,7 +10,6 @@ import { expectNoWcagViolations } from "./helpers/accessibility";
 type Client = SupabaseClient<Database>;
 type User = { id: string; email: string; password: string; client: Client };
 
-const BASE_URL = "http://127.0.0.1:3012";
 const SENTINEL = `WP-PRIVATE-CV-E2E-${randomUUID()}`;
 
 let admin: Client;
@@ -146,8 +145,8 @@ async function snapshot(page: Page, testInfo: TestInfo, name: string) {
   await testInfo.attach(name, { body: shot, contentType: "image/png" });
 }
 
-async function secondSession(browser: Browser, user: User) {
-  const context = await browser.newContext({ baseURL: BASE_URL });
+async function secondSession(browser: Browser, user: User, baseURL: string) {
+  const context = await browser.newContext({ baseURL });
   const page = await context.newPage();
   await signIn(page, user);
   return { context, page };
@@ -328,7 +327,7 @@ test("removing a parent asks first, names its achievements, and keeps everything
   await expect(section(page, "achievements").locator('[data-testid="cv-item"]')).toHaveCount(0);
 });
 
-test("a stale save in a second session keeps the typed text and asks which version to use; nothing is overwritten silently", async ({ page, browser }) => {
+test("a stale save in a second session keeps the typed text and asks which version to use; nothing is overwritten silently", async ({ page, browser }, testInfo) => {
   const user = await createUser();
   await createEducation(user);
   await signIn(page, user);
@@ -337,7 +336,7 @@ test("a stale save in a second session keeps the typed text and asks which versi
   await page.locator("#cv-summary").fill("Ringkasan dari sesi A");
   await page.locator("#cv-headline").fill("Headline A");
 
-  const other = await secondSession(browser, user);
+  const other = await secondSession(browser, user, String(testInfo.project.use.baseURL));
   await other.page.locator("#cv-summary").fill("Ringkasan dari sesi B");
   await saveButton(other.page).click();
   await expect(status(other.page)).toContainText("All changes saved");
@@ -373,7 +372,7 @@ test("a stale save in a second session keeps the typed text and asks which versi
   await other.context.close();
 });
 
-test("wording typed for an item removed in another session is reported, not dropped silently", async ({ page, browser }) => {
+test("wording typed for an item removed in another session is reported, not dropped silently", async ({ page, browser }, testInfo) => {
   const user = await createUser();
   await createEducation(user);
   await createSkill(user, "SQL");
@@ -383,7 +382,7 @@ test("wording typed for an item removed in another session is reported, not drop
   await page.getByLabel("CV wording for S1, Informatika").fill("Teks yang belum disimpan");
   await expect(status(page)).toContainText("Unsaved changes");
 
-  const other = await secondSession(browser, user);
+  const other = await secondSession(browser, user, String(testInfo.project.use.baseURL));
   await other.page.getByRole("button", { name: "Remove S1, Informatika from CV" }).click();
   await expect(section(other.page, "education").locator('[data-testid="cv-item"]')).toHaveCount(0);
   await other.context.close();
@@ -453,7 +452,7 @@ test("layout, accessibility and theme: side by side at 1440 px, stacked at 360 p
   for (const [width, height] of [[360, 800], [1440, 900]] as const) {
     for (const theme of ["light", "dark"] as const) {
       await page.setViewportSize({ width, height });
-      await page.context().addCookies([{ name: "wp-theme", value: theme, url: BASE_URL }]);
+      await page.context().addCookies([{ name: "wp-theme", value: theme, url: String(testInfo.project.use.baseURL) }]);
       await page.goto("/cv");
       await expect(page.getByRole("heading", { name: "CV", level: 1 })).toBeVisible();
       await expectNoOverflow(page, `cv-${width}-${theme}`);
@@ -594,7 +593,7 @@ test("a record that disappears mid-batch stops the run: earlier records stay in,
   expect(await cvItemCount(user)).toBe(2);
 });
 
-test("a batch keeps unsaved wording, and a stale revision from another session still ends in the conflict flow", async ({ page, browser }) => {
+test("a batch keeps unsaved wording, and a stale revision from another session still ends in the conflict flow", async ({ page, browser }, testInfo) => {
   const user = await createUser();
   await createEducation(user);
   await createAchievement(user, "Catatan satu", null);
@@ -620,7 +619,7 @@ test("a batch keeps unsaved wording, and a stale revision from another session s
   await page.waitForLoadState("networkidle");
   await page.getByRole("button", { name: "Edit wording for S1, Informatika" }).click();
   await page.getByLabel("CV wording for S1, Informatika").fill("Teks kedua");
-  const other = await secondSession(browser, user);
+  const other = await secondSession(browser, user, String(testInfo.project.use.baseURL));
   await other.page.locator("#cv-summary").fill("Ringkasan sesi lain");
   await saveButton(other.page).click();
   await expect(status(other.page)).toContainText("All changes saved");
@@ -653,7 +652,7 @@ test("pool rows are one 44 px target, long names wrap, and nothing overflows or 
   for (const [width, height] of [[360, 800], [1440, 900]] as const) {
     for (const theme of ["light", "dark"] as const) {
       await page.setViewportSize({ width, height });
-      await page.context().addCookies([{ name: "wp-theme", value: theme, url: BASE_URL }]);
+      await page.context().addCookies([{ name: "wp-theme", value: theme, url: String(testInfo.project.use.baseURL) }]);
       await page.goto("/cv");
       await page.waitForLoadState("networkidle");
       const rows = section(page, "achievements").locator(".cv-pool-label");
@@ -725,4 +724,52 @@ test("a parent that came in with its achievement is not ticked again when it is 
   await expect(poolCheckbox(page, "Anak Pilihan")).not.toBeChecked();
   await expect(addButton(page, "projects")).toHaveAttribute("aria-disabled", "true");
   await expect(addButton(page, "projects")).toHaveText("Add to CV");
+});
+
+test("UI01 sticky save bar clears headers across scroll directions and dirty preview stays inert at opacity 0.75", async ({ page }) => {
+  const user = await createUser();
+  await createEducation(user);
+  const projectId = await createProject(user, "Proyek Sticky Geometry");
+  for (let index = 1; index <= 6; index += 1) {
+    await createAchievement(user, `Capaian Sticky ${index}`, index <= 2 ? projectId : null);
+  }
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await signIn(page, user);
+  await add(page, "S1 · Informatika · Universitas Contoh");
+  await add(page, "Capaian Sticky 1");
+  await add(page, "Capaian Sticky 3");
+  await add(page, "Capaian Sticky 4");
+  await add(page, "Capaian Sticky 5");
+
+  await page.locator("#cv-summary").fill("Ringkasan draf kotor untuk uji UI01");
+  const exportControl = page.getByTestId("cv-preview-export-link");
+  await expect(exportControl).toHaveAttribute("aria-disabled", "true");
+  const opacity = await exportControl.evaluate((el) => getComputedStyle(el).opacity);
+  expect(opacity).toBe("0.75");
+
+  const box = (await exportControl.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  const activeTransform = await exportControl.evaluate((el) => getComputedStyle(el).transform);
+  await page.mouse.up();
+  expect(activeTransform).toBe("none");
+  await expect(page).toHaveURL(/\/cv$/);
+
+  await page.evaluate(() => window.scrollTo(0, 420));
+  await page.waitForTimeout(150);
+  const topbarBox = (await page.locator(".workspace-topbar").boundingBox())!;
+  const desktopSaveBar = (await page.locator(".cv-save-bar").boundingBox())!;
+  expect(desktopSaveBar.y).toBeGreaterThanOrEqual(topbarBox.y + topbarBox.height - 1);
+
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.evaluate(() => window.scrollTo(0, 700));
+  await expect(page.locator(".workspace-mobile-header")).toHaveAttribute("data-hidden", "true");
+  await page.evaluate(() => window.scrollBy(0, -180));
+  await expect(page.locator(".workspace-mobile-header")).toHaveAttribute("data-hidden", "false");
+  await expect.poll(async () => {
+    const mobileHeader = (await page.locator(".workspace-mobile-header").boundingBox())!;
+    const mobileSaveBar = (await page.locator(".cv-save-bar").boundingBox())!;
+    return mobileSaveBar.y - (mobileHeader.y + mobileHeader.height);
+  }).toBeGreaterThanOrEqual(-1);
 });

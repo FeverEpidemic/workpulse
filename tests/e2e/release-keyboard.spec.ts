@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
-import { createUser, removeUsers, seedCareer, signIn, type Career, type User } from "./helpers/release-fixture";
+import { createUser, removeUsers, seedCareer, signIn, storageStateFor, type Career, type User } from "./helpers/fixture";
 
 // T25 plan sections 1.9 and 1.12: the core journey and every dialog with the keyboard only, a visible focus indicator
 // (3:1 against what is behind it) on every element that takes focus, and the event notice on S12.
@@ -188,9 +188,10 @@ test("sign in, Quick log, save an activity, confirm an achievement, add it to th
   expect([...findings], "focus indicator findings along the journey").toEqual([]);
 });
 
-test("every dialog opens with Enter or Space, closes with Escape and gives focus back to its trigger", async ({ page }, testInfo) => {
+test("every dialog opens with Enter or Space, closes with Escape and gives focus back to its trigger", async ({ page, browser }, testInfo) => {
   const findings = new Set<string>();
-  await signIn(page, richUser, "/dashboard");
+  await page.context().addCookies((await storageStateFor(browser, richUser, String(testInfo.project.use.baseURL))).cookies);
+  await page.goto("/dashboard");
 
   // T27 mobile sheets: the Quick log composer from the tab bar and the More menu on Profile.
   await page.setViewportSize({ width: 360, height: 820 });
@@ -265,10 +266,13 @@ test("every dialog opens with Enter or Space, closes with Escape and gives focus
 
 test("a revision conflict is announced and resolved with the keyboard", async ({ page, browser }, testInfo) => {
   const findings = new Set<string>();
-  await signIn(page, richUser, `/activity/${career.activityId}`);
+  const baseURL = String(testInfo.project.use.baseURL);
+  const state = await storageStateFor(browser, richUser, baseURL);
+  await page.context().addCookies(state.cookies);
+  await page.goto(`/activity/${career.activityId}`);
   await page.waitForLoadState("networkidle");
 
-  const context = await browser.newContext({ baseURL: String(testInfo.project.use.baseURL), storageState: await page.context().storageState() });
+  const context = await browser.newContext({ baseURL, storageState: state });
   const other = await context.newPage();
   try {
     await other.goto(`/activity/${career.activityId}`);
@@ -298,10 +302,9 @@ test("S12 says that actions are recorded without their content, in English and i
     [richUser, EVENT_NOTICE_EN, "en", "Privacy and account"],
     [indoUser, EVENT_NOTICE_ID, "id", "Privasi dan akun"],
   ] as const) {
-    const context = await browser.newContext({ baseURL });
+    const context = await browser.newContext({ baseURL, storageState: await storageStateFor(browser, user, baseURL) });
     const page = await context.newPage();
     try {
-      await signIn(page, user, "/dashboard");
       await page.goto("/settings/profile");
       await expect(page.getByRole("heading", { name: heading, level: 2 })).toBeVisible();
       await expect(page.getByText(sentence, { exact: true })).toBeVisible();

@@ -33,10 +33,10 @@ response at 50 MiB, requires a `%PDF-` body, and counts pages of the returned PD
 ## Verification
 
 ```powershell
-pnpm test:integration:import
+pnpm test:integration tests/integration/import-staging.test.ts
 ```
 
-`tests/integration/import-renderer-real.test.ts` fails loudly when the renderer is not reachable; it never falls back
+The `"T15 real DOCX renderer (Gotenberg LibreOffice)"` block in `tests/integration/import-staging.test.ts` fails loudly when the renderer is not reachable; it never falls back
 to the fake. It proves a 2-page DOCX counts 2 (metadata says 9) and a 21-page DOCX counts 21 (metadata says 1).
 
 ## Staging notes

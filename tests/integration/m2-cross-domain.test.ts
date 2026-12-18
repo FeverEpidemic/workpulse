@@ -1,7 +1,5 @@
-import { randomBytes, randomUUID } from "node:crypto";
-import { existsSync } from "node:fs";
+import { randomUUID } from "node:crypto";
 
-import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 
@@ -11,16 +9,12 @@ import { createDashboardService } from "@/features/dashboard/dashboard-service";
 import { createEvidenceService } from "@/features/evidence/evidence-service";
 import { createProjectService } from "@/features/project/project-service";
 import { createTimelineService } from "@/features/timeline/timeline-service";
-import { SupabaseEvidenceRepository } from "@/server/storage/evidence-repository";
-import { SupabaseStorageAdapter } from "@/server/storage/supabase-storage-adapter";
-import type { Database } from "@/server/supabase/database.types";
-import { getSupabaseAdminConfig, getSupabasePublicConfig } from "@/server/supabase/config";
+import { createAccount as baseCreateAccount, getAdmin, required, setupHarness, teardownHarness, type Client } from "./support/harness";
 
 // Gate M2 Fase 4 (docs/verification/M2-gate-review-plan.md): every scenario measures the Dashboard,
 // the filtered lists and the Timeline before and after one cross-domain mutation, through the real
 // service layer and authenticated sessions against local PostgreSQL.
 
-type Client = SupabaseClient<Database>;
 type Services = {
   activities: ReturnType<typeof createActivityService>;
   projects: ReturnType<typeof createProjectService>;
@@ -35,13 +29,7 @@ type RpcResult<T> = { data: T; error: { message: string } | null };
 let admin: Client;
 let ownerA: Account;
 let ownerB: Account;
-const createdUserIds: string[] = [];
 let sequence = 0;
-
-function required<T>(value: T | null | undefined, error: unknown, label: string): T {
-  if (error || value === null || value === undefined) throw new Error(`M2 cross-domain setup failed: ${label}`);
-  return value;
-}
 
 async function rawRpc<T>(name: string, args: Record<string, unknown>): Promise<RpcResult<T>> {
   const rpcClient = admin as unknown as { rpc: (fn: string, rpcArgs: Record<string, unknown>) => Promise<{ data: unknown; error: unknown }> };
@@ -50,29 +38,19 @@ async function rawRpc<T>(name: string, args: Record<string, unknown>): Promise<R
 }
 
 async function createAccount(label: string): Promise<Account> {
-  const publicConfig = required(getSupabasePublicConfig(), null, "public config");
-  const email = `m2-${label}-${randomUUID()}@workpulse.test`;
-  const password = randomBytes(18).toString("base64url") + "Aa1!";
-  const created = await admin.auth.admin.createUser({ email, password, email_confirm: true });
-  const id = required(created.data.user?.id, created.error, `${label} account`);
-  createdUserIds.push(id);
-  const client = createClient<Database>(publicConfig.url, publicConfig.publishableKey, {
-    auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false },
-  });
-  required((await client.auth.signInWithPassword({ email, password })).data.user, null, `${label} sign-in`);
-  const services: Services = {
-    activities: createActivityService(client),
-    projects: createProjectService(client),
-    achievements: createAchievementService(client),
-    dashboard: createDashboardService(client),
-    timeline: createTimelineService(client),
-    evidence: createEvidenceService({
-      repository: new SupabaseEvidenceRepository(admin),
-      storage: new SupabaseStorageAdapter(admin),
-      resolveActor: async () => ({ id }),
-    }),
+  const acc = await baseCreateAccount(label, { onboard: false, prefix: "m2" });
+  return {
+    id: acc.id,
+    client: acc.client,
+    services: {
+      activities: acc.activities,
+      projects: acc.projects,
+      achievements: acc.achievements[0]!,
+      dashboard: acc.dashboard,
+      timeline: acc.timeline,
+      evidence: acc.evidence,
+    },
   };
-  return { id, client, services };
 }
 
 function label(prefix: string): string {
@@ -218,12 +196,8 @@ async function errorCode(operation: () => Promise<unknown>): Promise<string> {
 
 describe("Gate M2 cross-domain consistency", () => {
   beforeAll(async () => {
-    if (existsSync(".env.local")) process.loadEnvFile(".env.local");
-    const adminConfig = getSupabaseAdminConfig();
-    if (!adminConfig) throw new Error("Local Supabase admin config required");
-    admin = createClient<Database>(adminConfig.url, adminConfig.secretKey, {
-      auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false },
-    });
+    setupHarness();
+    admin = getAdmin();
     ownerA = await createAccount("owner-a");
     ownerB = await createAccount("owner-b");
     const profile = await admin.from("profiles").update({ locale: "en", timezone: "Asia/Jakarta" }).eq("id", ownerA.id);
@@ -234,11 +208,7 @@ describe("Gate M2 cross-domain consistency", () => {
     }
   }, 120_000);
 
-  afterAll(async () => {
-    await ownerA?.client.auth.signOut();
-    await ownerB?.client.auth.signOut();
-    for (const userId of createdUserIds) await admin?.auth.admin.deleteUser(userId);
-  }, 120_000);
+  afterAll(() => teardownHarness(), 120_000);
 
   it("1. deleting a source Activity keeps its confirmed Achievement, provenance and counts", async () => {
     const raw = `${label("source note")}\nwith original whitespace  `;

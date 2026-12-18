@@ -45,48 +45,31 @@ then removes them in `finally`; run it against the local stack only.
 | Command | What it does |
 | --- | --- |
 | `pnpm dev` | Next.js development server on `http://localhost:3000` |
-| `pnpm start` | serve the production build (`pnpm build` first) |
+| `pnpm start` | Serve the production build (`pnpm build` first) |
 | `pnpm lint` | ESLint flat config, `--max-warnings 0` |
 | `pnpm typecheck` | `tsc --noEmit` (TypeScript strict, `noUncheckedIndexedAccess`) |
-| `pnpm test` | Vitest unit suite (`tests/unit`) |
-| `pnpm test:integration:projects` | Project create/update/relink/delete and context propagation against local Supabase |
-| `pnpm test:integration:achievements` | Achievement lifecycle, derived race, skill counts, relink, and source retention against local Supabase |
-| `pnpm test:integration:activity` | Activity persistence, ownership, idempotency, revision conflicts, and pagination against local Supabase |
-| `pnpm test:integration:storage` | Private Storage access, signed download, and expiry checks (`tests/integration/private-storage.test.ts`) |
-| `pnpm test:integration:evidence` | Evidence reservation/quota, real scanner + Storage, and worker pipeline against local Supabase (scanner setup: [T10 runbook](docs/verification/T10-scanner-runbook.md)) |
-| `pnpm test:integration:ai` | AI jobs, consent, lease/stale/attempt guards, worker process log hygiene, and the OpenAI-compatible adapter (Chat Completions and Responses) against a local stub (no network) |
-| `pnpm test:integration:ai-review` | T14 detection, refinement and review against local Supabase with the real worker and the explicit fake provider: request/apply/answer/skip/dismiss, stale and retry guards, answer-versus-apply race, two-account isolation, and no-leak checks (no network) |
-| `pnpm test:integration:import-commit` | T16 import commit against local Supabase, Storage and real ClamAV through the real T15 pipeline: PRD Indonesian-CV scenario, parallel commits, rollback, map ownership, onboarding through commit, races with update/cancel/delete, purge provenance, isolation, log hygiene |
-| `pnpm test:integration:import-review` | T17 S03 read model against local Supabase through the real T15 pipeline: groups/excerpts/revisions, map options owner-only, persisted choices, stale item saves, committed result equals real rows, isolation, log hygiene |
-| `pnpm test:integration:cv` | T18 master CV against local Supabase with real Auth: one CV under parallel first open, draft ineligibility, parent inclusion, duplicates, concurrent edits and source races, source deletion, two-account isolation, log hygiene |
-| `pnpm test:integration:cv-builder` | T19 CV builder against local Supabase with real Auth: graduate journey with untouched canonical records, overrides kept out of snapshots, skill/certification refusal, concurrent text and structural edits, parent removal, isolation, deleted sources, log hygiene |
-| `pnpm test:integration:cv-freshness` | T20 CV freshness against local Supabase with real Auth: PRD edit-after-override release scenario (refresh keeps the override, keep per revision, delete invalidates in the same transaction), six source types, context relink, reopen/dismiss, profile freshness, four two-session race scenarios without deadlock, dashboard counts, isolation, log hygiene |
-| `pnpm test:integration:cv-export` | T21 CV export against local Supabase, Storage and the real worker: readiness, PRD delete-source and graduate scenarios, snapshot isolation from later edits, five request-versus-mutation races, dedup/idempotency, lease loss, render failure and retry, 24-hour expiry and cleanup, orphans, deleting accounts, owner-only signed download, log hygiene; plus a real Chromium renderer suite (A4, searchable en/id text, multipage, non-Latin names) that fails loudly without `workpulse-t21-pdf` ([PDF renderer runbook](docs/verification/T21-pdf-renderer-runbook.md)); plus the T22 S14 server layer (status route owner-only with identical 404s, named attachment and inline signed URLs, polling from queued to succeeded, Retry/Regenerate against real rows, one job per double click) |
-| `pnpm test:pdf` | T22 PDF QA against the real Chromium renderer `workpulse-t21-pdf` (`WORKPULSE_PDF_GOTENBERG_URL`, no database, no fake fallback): extracted text equals the model in order, A4 and margins, no scaling, a 60-variant page-break sweep without orphan headings or split entries, page gaps around entries taller than a page, Indonesian and non-Latin text |
-| `pnpm test:integration:import` | T15 CV import staging against local Supabase, Storage and real ClamAV with the isolated parser thread: upload validation, scan/parse/AI pipeline, grounding, cancel/retry/idempotency, purge, two-account isolation, log hygiene; plus the real Gotenberg DOCX page-count check ([renderer runbook](docs/verification/T15-renderer-runbook.md)) |
-| `pnpm test:ai:live` | Opt-in live smoke against the configured OpenAI-compatible endpoint with synthetic fixtures; skipped unless `WORKPULSE_AI_LIVE=1` and `.env.ai.local` is configured |
-| `pnpm test:e2e` | Playwright health/anonymous smoke suite; builds and starts the production server on port 3100 |
-| `pnpm test:e2e:auth` | Local Supabase Auth/Profile acceptance through Mailpit; also checks that Google sign-in stays hidden with the flag off |
-| `pnpm test:e2e:auth-google` | T29 Google sign-in with the flag on (port 3016): PKCE redirect through local Supabase Auth with Google stubbed (never loaded), cancelled sign-in notice, onboarding name prefill, S12 Google-only delete dialog, 360/1440 light/dark with Axe; writes `docs/verification/T29-screenshots/` |
-| `pnpm test:e2e:ui` | Authenticated app-frame, theme, filter, keyboard, responsive, and Axe checks |
-| `pnpm test:e2e:activity` | Activity capture/list/detail/edit acceptance against local Supabase; fixtures are cleaned up |
-| `pnpm test:e2e:projects` | Project list/detail/create, linked Activity, delete retention, responsive, and Axe checks against local Supabase |
-| `pnpm test:e2e:achievements` | Manual Achievement lifecycle, Activity source handoff, responsive, and Axe checks against local Supabase |
-| `pnpm test:e2e:evidence` | Evidence API and attachment UI, plus Activity/Project/Achievement regression specs, against local Supabase |
-| `pnpm test:e2e:ai` | S12 AI consent card and dialog: decline, allow, withdraw, conflict, id copy, responsive, and Axe checks |
-| `pnpm test:e2e:ai-review` | S06 analysis panel and S08 suggestion aside: consent, analyze, follow-up questions, apply as draft, dismiss, outage/retry, stale, no-potential, `id` locale, responsive and Axe checks; drains the worker with the fake provider on port 3008 |
-| `pnpm test:e2e:import` | S02 CV import: consent, keyboard file choice, leave-return, session expiry, failures, retry, cancel, duplicate warning, `id` locale, responsive and Axe checks; drains the worker (fake AI, fake renderer, real ClamAV) on port 3009 |
-| `pnpm test:e2e:import-review` | S03 import review: PRD Indonesian-CV release scenario (keyboard only), idempotent commit, refresh, partial extraction, two-tab conflicts and commit token, empty extraction, returning user, isolation/privacy, 360/1440 light/dark and Axe; drains the worker on port 3010 |
-| `pnpm test:e2e:cv` | S13 CV builder: graduate journey (keyboard moves, wording override, Save, reload), CV language, parent removal dialog, two-session conflict, wording dropped by a removal elsewhere, Add to CV, 360/1440 light/dark with Axe, reduced motion; port 3012 |
-| `pnpm test:e2e:cv-freshness` | S13 freshness review and S04 CV checks: Refresh, Keep saved wording, Keep my wording, Replace, deleted/unconfirmed sources, profile review, Refresh all without manual wording, actions off while wording is unsaved, dashboard links, keyboard/focus/live region, 360/1440 light/dark with Axe, reduced motion; port 3013 |
-| `pnpm test:e2e:cv-export` | S14 preview and export: access and empty state, graduate journey with the keyboard and the real renderer (real PDF pages, download), unsaved S13 wording, PRD delete-source scenario, Keep saved wording, failure → Retry → Regenerate, expiry, PDF pages that fail to load, two-tab conflict, two-account isolation, 360/1440 light/dark with Axe, long id/en CV page screenshots; drains the worker as a child process on port 3014 and writes `docs/verification/T22-screenshots/` |
-| `pnpm test:integration:account-deletion` | T23 account deletion and retention against local Supabase, Auth, Storage and the real workers: guard on every user RPC, session revocation, ordered purge with real objects in three categories plus an orphan, crash at three points, isolation and re-registration, queued jobs never reach an adapter, abandoned import reviews, export snapshot redaction and the guarded retry |
-| `pnpm test:e2e:account-deletion` | S12 account deletion with the keyboard (wrong password, wrong email, then delete), two sessions, re-sign-in refused, real worker drain and re-registration, S03 automatic cancel notice, 360/1440 light/dark with Axe, reduced motion; port 3015 and writes `docs/verification/T23-screenshots/` |
-| `pnpm test:integration:product-events` | T24 product events against local Supabase, Auth and the real export worker: one event per save, import commit, AI apply and export transition, none for edits or retries, rollback leaves no event, private sentinels never reach event rows or the report, API roles refused, pilot cohort counts only enrolled accounts, events removed with the account through the T23 deletion path |
-| `pnpm test:perf` | T24 p95 of the page reads and saves at the service layer on the PRD dataset (1,000 activities, 200 achievements, 50 projects, seeded through the user RPCs); 50 warm samples per operation; writes `docs/verification/T24-perf-results.json` unless `WORKPULSE_PERF_OUT` points elsewhere. Run it alone |
-| `pnpm test:integration:release` | T25 release isolation against local Supabase, Auth, Storage and the real workers: tables and record-id RPC parameters read from the catalog, two accounts per run, foreign ids answered like random ids, worker RPCs refused to API roles, storage and download routes closed, plus the deletion replay after a restore |
-| `pnpm test:e2e:release` | T25 release matrix on a production build (port 3017): S01–S14 at 360/1440 px in light and dark with Axe, 200% text, keyboard journey and dialogs, locked accessibility trees in `docs/verification/T25-aria/`, browser bundle scan, the T27 mobile tab bar and sheets at 360 px with the T31 floating capsule (360 and 768 px), the T30 motion and loading checks (press, pending buttons and links, skeleton and slow-loading notice, progress status, overlay transitions, page entry, reduced motion), and the T32 landing and legal pages (guest and signed-in routing at `/`, first-visit language, sign-up CTAs, link crawl, legal drafts, 360/768/1440 layout, Axe across pages, themes and languages, plus the landing motion: hero story, staged reveal, sliding tabs, reduced motion and no JavaScript); writes `docs/verification/T25-screenshots/`, `docs/verification/T30-screenshots/` and `docs/verification/T31-screenshots/`. `T32_WRITE_SCREENSHOTS=1` rewrites `docs/verification/T32-screenshots/` and `T32_RECORD_VIDEO=1` records the hero tempo video |
-| `pnpm ops:check` | One pass over `get_operational_health()` with the service role: prints one JSON line of counts and thresholds; exit 0 ok, 2 alert, 1 cannot run |
+| `pnpm test` | Parallel Vitest unit suite (`tests/unit`, Node-only, no Chromium) |
+| `pnpm test:storybook` | Browser Vitest suite for Storybook component stories (`vitest.storybook.config.ts`) |
+| `pnpm test:integration` | Full local Supabase, Storage, ClamAV (`:13310`), and Gotenberg (`:13400` / `:13401`) integration suite (`tests/integration`, 22 test files) |
+| `pnpm test:integration:ci` | Supabase-only subset (12 suites matching GitHub Actions CI, no ClamAV or Gotenberg) |
+| `pnpm test:integration:release` | T25 release catalog ownership and restore replay integration suites (`release-ownership.test.ts`, `release-restore.test.ts`) |
+| `pnpm test:pdf` | T22 PDF QA against the real Chromium renderer `workpulse-t21-pdf` (`WORKPULSE_PDF_GOTENBERG_URL`, no database, no fake fallback) |
+| `pnpm test:perf` | T24 p95 reads and saves on the PRD dataset (1,000 activities, 200 achievements, 50 projects); run alone; writes `docs/verification/T24-perf-results.json` unless `WORKPULSE_PERF_OUT` is set |
+| `pnpm test:ai:live` | Opt-in live smoke against the configured OpenAI-compatible endpoint (`tests/live/openai-smoke.test.ts`); skipped unless `WORKPULSE_AI_LIVE=1` and `.env.ai.local` is configured |
+| `pnpm test:e2e:build` | Single production `next build`; set `WORKPULSE_E2E_SKIP_BUILD=1` afterwards to run multiple Playwright projects without rebuilding |
+| `pnpm test:e2e` | Playwright `smoke` project on `playwright.config.ts` (default port `3100`) |
+| `pnpm test:e2e:core` | Playwright `core` project: auth/profile, app shell UI, activity, projects, achievements, dashboard/timeline, and evidence upload/scan (`workpulse-t10-clamav`) |
+| `pnpm test:e2e:assisted` | Playwright `assisted` project: AI consent/review, CV import onboarding, and S03 import review (`workpulse-t10-clamav` + `.env.local` + `SUPABASE_SECRET_KEY`) |
+| `pnpm test:e2e:cv` | Playwright `cv` project: S13 CV builder, freshness review, and S14 preview/PDF export with `workpulse-t21-pdf` |
+| `pnpm test:e2e:account` | Playwright `account` project: S12 account deletion, non-AI manual journey (`F02–F06`), and M5 pilot readiness journey (`workers/run.ts --once`) |
+| `pnpm test:e2e:release` | Playwright `release` project: S01–S14 a11y with `workpulse-t21-pdf` (360/1440 px, light/dark, 200% text, ARIA snapshots), T27/T31 mobile bar, T30 motion/loading (`page.clock`), T32 landing/legal (`WORKPULSE_WRITE_SHOTS=1` / `T32_WRITE_SCREENSHOTS=1` opt-in for screenshot writes) |
+| `pnpm test:e2e:auth-google` | T29 Google sign-in project via `playwright.google.config.ts` (default port `3101`, `WORKPULSE_AUTH_GOOGLE_ENABLED=true`, Google stubbed cleanly) |
+| `pnpm ops:verify-docs` | Verifies release runbook and production checklist invariants (`tests/ops/verify-release-docs.ts`) |
+| `pnpm ops:check` | One pass over `get_operational_health()` with the service role (`exit 0` ok, `2` alert, `1` error) |
+| `pnpm worker:check` | Reports registered worker jobs and exits `0` |
+| `pnpm worker:run` / `pnpm worker:once` | Starts the background Node worker daemon or runs one bounded sweep |
+| `pnpm db:start` / `pnpm db:status` / `pnpm db:stop` | Manages the shared local Supabase stack (run only from main checkout) |
+| `pnpm db:test` / `pnpm db:lint` / `pnpm db:types` | Runs `supabase test db` (pgTAP), `supabase db lint --level error`, and generates TS database types |
 | `pnpm build` | Next.js production build |
 
 Run the Playwright browser once per machine:
@@ -263,12 +246,12 @@ reported by `pnpm db:status`. The secret key stays in `.env.local` and must neve
 recovery redirects use this trusted origin. Apply pending migrations incrementally with
 `pnpm exec supabase migration up --local`, then start the app with `pnpm dev`.
 
-The T05 Storage integration check is `pnpm test:integration:storage`. It uses temporary
+The T05 Storage integration check is `pnpm test:integration tests/integration/private-storage.test.ts`. It uses temporary
 local accounts and an object, then removes them in cleanup. It verifies owner-authorized
 attachment downloads, short URL expiry, private bucket behavior, denied user-token signing
 and upload, and that user-token delete attempts leave the stored object unchanged.
 
-The T06 Activity integration check is `pnpm test:integration:activity`. It uses two temporary
+The T06 Activity integration check is `pnpm test:integration tests/integration/activity-persistence.test.ts`. It uses two temporary
 authenticated accounts and local PostgreSQL to verify exact raw-text persistence, Chat create,
 idempotent replay, revision conflicts, owner isolation, context lifecycle, and 30-row keyset
 pagination. Both integration scripts read the local Supabase URL and keys from the process
@@ -287,17 +270,15 @@ active and disposable checks are recorded in
 The T10/T11 Evidence checks use the same local stack plus a local ClamAV container described in the
 [T10 scanner runbook](docs/verification/T10-scanner-runbook.md). Evidence stays in private buckets,
 downloads use owner-authorized signed URLs of at most five minutes, and a file becomes `ready` only
-after real screening. The T11 lifecycle integration test (collection list, move, parent-delete
+after real screening. The T10/T11 evidence integration suite (reservation, scanner pipeline, collection list, move, parent-delete
 counts) runs with
-`pnpm exec vitest run --config vitest.integration.config.ts --configLoader native tests/integration/evidence-lifecycle.test.ts`.
+`pnpm test:integration tests/integration/evidence.test.ts`.
 Results are recorded in
 [`docs/verification/T11-evidence-ui-lifecycle.md`](docs/verification/T11-evidence-ui-lifecycle.md).
 
 Local signup and recovery emails are captured by Supabase's Mailpit at
-`http://127.0.0.1:54324`. The full auth/profile flow can be exercised with
-`pnpm test:e2e:auth`; it requires Docker Desktop, the local Supabase stack, Mailpit,
-and the Chromium browser installed above. The authenticated application-frame suite
-uses the same local services through `pnpm test:e2e:ui`. The configured templates are
+`http://127.0.0.1:54324`. The auth, profile, and application-frame browser suites
+use the same local services through `pnpm test:e2e:core`. The configured templates are
 for local verification only. Production email delivery still needs a configured SMTP
 provider and an allowlisted hosted redirect origin.
 

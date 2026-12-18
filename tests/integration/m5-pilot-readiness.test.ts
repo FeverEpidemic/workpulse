@@ -30,10 +30,9 @@ import { createSupabaseExportWorkerGateway } from "../../workers/supabase-export
 import { createSupabaseImportWorkerGateway } from "../../workers/supabase-import-gateway.ts";
 import { CV_LINES, cvDocx, DOCX_MIME, eicarDocx } from "../import-fixtures";
 import {
-  BUCKET, createAccount, deleteThroughService, expireLease, getAdmin, getAdminConfig, getDeletionGateway, objectCount,
+  BUCKET, assignAiPlan, createAccount, deleteThroughService, expireLease, getAdmin, getAdminConfig, getDeletionGateway, objectCount,
   profileExists, receipt, required, rowsLeft, runUntilCompleted, setupHarness, sql, teardownHarness, type Account,
-} from "./account-deletion-support";
-import { assignAiPlan } from "./ai-usage-support";
+} from "./support/harness";
 
 // Gate M5 (docs/verification/M5-gate-review-plan.md, Fase 4): pilot readiness across T23 deletion, T24 events, decision
 // 0032 usage limits and T26 rule extraction, with real Storage, ClamAV, Gotenberg (DOCX page counts) and the real PDF

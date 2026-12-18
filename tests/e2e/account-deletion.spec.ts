@@ -1,17 +1,17 @@
 import { randomBytes, randomUUID } from "node:crypto";
-import { existsSync, mkdirSync } from "node:fs";
+import { existsSync } from "node:fs";
 
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { expect, test, type Browser, type Cookie, type Page, type TestInfo } from "@playwright/test";
 
 import type { Database } from "../../src/server/supabase/database.types";
 import { expectNoWcagViolations } from "./helpers/accessibility";
-import { drainUntilCompleted, objectCount, receiptStatus, sql } from "./helpers/account-deletion-worker";
+import { writeVerificationShot } from "./helpers/fixture";
+import { drainUntilCompleted, objectCount, receiptStatus, sql } from "./helpers/workers";
 
 type Client = SupabaseClient<Database>;
 type User = { id: string; email: string; password: string };
 
-const BASE_URL = "http://127.0.0.1:3015";
 const SHOTS = "docs/verification/T23-screenshots";
 const SENTINEL = `WP-PRIVATE-ACCOUNT-SENTINEL-${randomUUID()}`;
 const BUCKET = "workpulse-private";
@@ -79,10 +79,10 @@ let shared: { user: User; cookies: Cookie[] } | undefined;
  * The dialog and screenshot tests never delete their account, so they share one account and one browser sign-in.
  * The session cookies are copied into each test's own page.
  */
-async function signInShared(page: Page, browser: Browser): Promise<User> {
+async function signInShared(page: Page, browser: Browser, baseURL: string): Promise<User> {
   if (!shared) {
     const user = await createUser("shared");
-    const context = await browser.newContext({ baseURL: BASE_URL });
+    const context = await browser.newContext({ baseURL });
     await signIn(await context.newPage(), user);
     shared = { user, cookies: (await context.storageState()).cookies };
     await context.close();
@@ -125,14 +125,13 @@ async function overflow(page: Page): Promise<{ page: boolean; dialog: boolean }>
   });
 }
 
-async function setTheme(page: Page, theme: "light" | "dark"): Promise<void> {
-  await page.context().addCookies([{ name: "wp-theme", value: theme, url: BASE_URL }]);
+async function setTheme(page: Page, theme: "light" | "dark", baseURL: string): Promise<void> {
+  await page.context().addCookies([{ name: "wp-theme", value: theme, url: baseURL }]);
 }
 
 test.beforeAll(() => {
   const { url, secretKey } = config();
   admin = createClient<Database>(url, secretKey, clientOptions);
-  mkdirSync(SHOTS, { recursive: true });
 });
 
 test.afterAll(async () => {
@@ -154,8 +153,9 @@ test("S12 deletion with the keyboard: wrong password, wrong email, then the acco
   await seedData(owner);
   await seedData(other);
 
+  const baseURL = String(testInfo.project.use.baseURL);
   // The same account in a second browser, signed in before the deletion.
-  const secondContext = await browser.newContext({ baseURL: BASE_URL });
+  const secondContext = await browser.newContext({ baseURL });
   const secondPage = await secondContext.newPage();
   await signIn(secondPage, owner);
   await signIn(page, owner);
@@ -240,7 +240,7 @@ test("S12 deletion with the keyboard: wrong password, wrong email, then the acco
 
   // 5. The other account is untouched and still works.
   expect(objectCount(other.id)).toBe(1);
-  const bystander = await browser.newContext({ baseURL: BASE_URL });
+  const bystander = await browser.newContext({ baseURL });
   const bystanderPage = await bystander.newPage();
   await signIn(bystanderPage, other);
   await bystanderPage.goto("/activity");
@@ -249,7 +249,7 @@ test("S12 deletion with the keyboard: wrong password, wrong email, then the acco
 });
 
 test("S12 dialog: Escape and Cancel return focus to the trigger, and reduced motion changes nothing", async ({ page, browser }, testInfo) => {
-  const user = await signInShared(page, browser);
+  const user = await signInShared(page, browser, String(testInfo.project.use.baseURL));
   await expectNoWcagViolations(page, testInfo, "s12-delete-closed");
 
   await openDialog(page);
@@ -290,15 +290,16 @@ test("S12 dialog: Escape and Cancel return focus to the trigger, and reduced mot
 for (const theme of ["light", "dark"] as const) {
   for (const [width, height] of [[360, 780], [1440, 900]] as const) {
     test(`S12 states at ${width}px in ${theme}: no overflow, Axe clean, screenshots`, async ({ page, browser }, testInfo: TestInfo) => {
-      await setTheme(page, theme);
+      const baseURL = String(testInfo.project.use.baseURL);
+      await setTheme(page, theme, baseURL);
       await page.setViewportSize({ width, height });
-      const user = await signInShared(page, browser);
+      const user = await signInShared(page, browser, baseURL);
 
       const card = page.locator(".delete-account");
       await card.scrollIntoViewIfNeeded();
       expect((await overflow(page)).page, "closed state overflows").toBe(false);
       await expectNoWcagViolations(page, testInfo, `closed-${width}-${theme}`);
-      await card.screenshot({ path: `${SHOTS}/s12-delete-closed-${width}-${theme}.png`, animations: "disabled" });
+      await writeVerificationShot(card, `${SHOTS}/s12-delete-closed-${width}-${theme}.png`, { animations: "disabled" });
 
       await openDialog(page);
       await expect(dialogOf(page).getByText("Activities: 0", { exact: true })).toBeVisible();
@@ -306,7 +307,7 @@ for (const theme of ["light", "dark"] as const) {
       expect(open.page, "open state overflows the page").toBe(false);
       expect(open.dialog, "open state overflows the dialog").toBe(false);
       await expectNoWcagViolations(page, testInfo, `open-${width}-${theme}`);
-      await page.screenshot({ path: `${SHOTS}/s12-delete-open-${width}-${theme}.png`, animations: "disabled" });
+      await writeVerificationShot(page, `${SHOTS}/s12-delete-open-${width}-${theme}.png`, { animations: "disabled" });
 
       await passwordOf(page).fill("wrong-password-Aa1!");
       await confirmationOf(page).fill(user.email);
@@ -316,7 +317,7 @@ for (const theme of ["light", "dark"] as const) {
       expect(failed.page, "error state overflows the page").toBe(false);
       expect(failed.dialog, "error state overflows the dialog").toBe(false);
       await expectNoWcagViolations(page, testInfo, `error-${width}-${theme}`);
-      await page.screenshot({ path: `${SHOTS}/s12-delete-error-${width}-${theme}.png`, animations: "disabled" });
+      await writeVerificationShot(page, `${SHOTS}/s12-delete-error-${width}-${theme}.png`, { animations: "disabled" });
       expect(receiptStatus(user.id)).toBe("none");
     });
   }

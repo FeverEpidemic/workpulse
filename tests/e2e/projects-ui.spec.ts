@@ -100,7 +100,6 @@ test("Projects create, context prefill, completed warning, and dependency delete
     await expect(page).toHaveURL(/\/projects\/[0-9a-f-]{36}/i);
     await expect(page.getByText("Needs outcome", { exact: true }).first()).toBeVisible();
     await expect(page.getByText("Jun 2024", { exact: true })).toBeVisible();
-    await expectNoWcagViolations(page, testInfo, "project-detail-completed");
 
     const projectUrl = new URL(page.url());
     const projectId = projectUrl.pathname.split("/").at(-1);
@@ -203,11 +202,28 @@ test("Projects create, context prefill, completed warning, and dependency delete
     await expect(page.getByText("Unknown-date achievement sentinel", { exact: true })).toBeVisible();
     await expect(page.getByText("Date not set", { exact: true })).toBeVisible();
     await expectNoWcagViolations(page, testInfo, "project-achievement-candidate-pagination");
+    await page.keyboard.press("Escape");
+    await expect(page.locator("dialog[open]")).toHaveCount(0);
+
+    await page.getByRole("button", { name: "Edit details", exact: true }).click();
+    const editDialog = page.locator("dialog[open]");
+    await expect(editDialog).toHaveCount(1);
+    await editDialog.locator('select[name="experience_id"]').selectOption("");
+    await editDialog.getByRole("button", { name: "Save changes", exact: true }).click();
+
+    await expect(page.locator("dialog[open]")).toHaveCount(1);
+    const contextRegion = editDialog.locator('section[role="region"]');
+    await expect(contextRegion).toHaveCount(1);
+    await expect(editDialog.getByText("This change affects 101 linked activity/activities.")).toHaveCount(1);
+    await page.keyboard.press("Escape");
+    await expect(contextRegion).toHaveCount(0);
+    await expect(page.locator("dialog[open]")).toHaveCount(1);
+    await editDialog.getByRole("button", { name: "Cancel", exact: true }).last().click();
+    await expect(page.locator("dialog[open]")).toHaveCount(0);
 
     await page.setViewportSize({ width: 360, height: 820 });
     await page.goto("/projects");
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
-    await expectNoWcagViolations(page, testInfo, "project-list-mobile");
   } finally {
     await publicClient.auth.signOut();
     await admin.auth.admin.deleteUser(user.id);

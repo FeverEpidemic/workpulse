@@ -1,7 +1,5 @@
-import { randomBytes, randomUUID } from "node:crypto";
-import { existsSync } from "node:fs";
+import { randomUUID } from "node:crypto";
 
-import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 
@@ -14,19 +12,17 @@ import { createAiJobService } from "@/features/ai/ai-job-service";
 import { createAiReviewService } from "@/features/ai/ai-review-service";
 import { ExplicitTestFakeAIProvider, type FakeAIScenario } from "@/server/ai/fake-provider";
 import { UnavailableAIProvider, type AIProvider } from "@/server/ai/provider";
-import { getSupabaseAdminConfig } from "@/server/supabase/config";
-import type { Database } from "@/server/supabase/database.types";
 
 import { runAiWorkerOnce, type AiWorkerSummary } from "../../workers/ai-worker.ts";
 import { createSupabaseAiWorkerGateway } from "../../workers/supabase-ai-gateway.ts";
-import { assignAiPlan } from "./ai-usage-support";
+import { createAccount as baseCreateAccount, getAdmin, getAdminConfig, setupHarness, teardownHarness, type Client } from "./support/harness";
 
 const SENTINEL = "WP-PRIVATE-SENTINEL-review";
 const FAKE_ANSWER = "Weekly prep dropped from 5 to 2 hours";
 
 type Account = {
   id: string;
-  client: SupabaseClient<Database>;
+  client: Client;
   activities: ReturnType<typeof createActivityService>;
   achievements: ReturnType<typeof createAchievementService>;
   jobs: ReturnType<typeof createAiJobService>;
@@ -34,38 +30,22 @@ type Account = {
   consent: ReturnType<typeof createAiConsentService>;
 };
 
-let admin: SupabaseClient<Database>;
-let adminConfig: { url: string; secretKey: string };
+let admin: Client;
 let gateway: ReturnType<typeof createSupabaseAiWorkerGateway>;
 let ownerA: Account;
 let ownerB: Account;
-const users: string[] = [];
-
-function account(client: SupabaseClient<Database>, id: string): Account {
-  return {
-    id,
-    client,
-    activities: createActivityService(client),
-    achievements: createAchievementService(client),
-    jobs: createAiJobService(client),
-    review: createAiReviewService(client),
-    consent: createAiConsentService(client),
-  };
-}
 
 async function createAccount(label: string): Promise<Account> {
-  const email = `review-${label}-${randomUUID()}@workpulse.test`;
-  const password = randomBytes(18).toString("base64url") + "Aa1!";
-  const created = await admin.auth.admin.createUser({ email, password, email_confirm: true });
-  if (created.error || !created.data.user) throw new Error("review fixture creation failed");
-  users.push(created.data.user.id);
-  assignAiPlan(created.data.user.id, "unlimited");
-  const pub = { url: adminConfig.url, publishableKey: process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY! };
-  const client = createClient<Database>(pub.url, pub.publishableKey, {
-    auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false },
-  });
-  if ((await client.auth.signInWithPassword({ email, password })).error) throw new Error("review fixture sign-in failed");
-  return account(client, created.data.user.id);
+  const acc = await baseCreateAccount(label, { onboard: false, aiPlan: "unlimited", prefix: "review" });
+  return {
+    id: acc.id,
+    client: acc.client,
+    activities: acc.activities,
+    achievements: acc.achievements[0]!,
+    jobs: acc.jobs,
+    review: acc.aiReview,
+    consent: acc.consent,
+  };
 }
 
 async function profileRevision(acc: Account): Promise<number> {
@@ -165,23 +145,16 @@ async function assertNoLeak(sentinels: string[], run: () => Promise<unknown>): P
 
 describe("T14 detection, refinement and review against local PostgreSQL", () => {
   beforeAll(async () => {
-    if (existsSync(".env.local")) process.loadEnvFile(".env.local");
-    const config = getSupabaseAdminConfig();
-    if (!config) throw new Error("Local Supabase environment required");
-    adminConfig = config;
-    admin = createClient<Database>(config.url, config.secretKey, {
-      auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false },
-    });
-    gateway = createSupabaseAiWorkerGateway(config);
+    setupHarness();
+    admin = getAdmin();
+    gateway = createSupabaseAiWorkerGateway(getAdminConfig());
     // Clear any leftover queued jobs from earlier interrupted runs before counting provider calls.
     await drain(new UnavailableAIProvider());
     ownerA = await createAccount("a");
     ownerB = await createAccount("b");
   });
 
-  afterAll(async () => {
-    for (const id of users) await admin.auth.admin.deleteUser(id);
-  });
+  afterAll(() => teardownHarness());
 
   // 1. Main flow: save -> analyze -> succeeded -> review as draft -> confirm via T09 -------
 
