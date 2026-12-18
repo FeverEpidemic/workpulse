@@ -219,4 +219,10 @@ describe("UI01 C1 update-password page", () => {
     const { default: UpdatePasswordPage } = await import("@/app/update-password/page");
     await expect(UpdatePasswordPage()).rejects.toThrow("NEXT_REDIRECT:/sign-in?notice=invalidRecovery");
   });
+
+  it("UI01 D3 gives /sign-in inline mode switch buttons the 44px touch target class", () => {
+    const html = renderSignIn();
+    expect(html).toContain(`class="auth-inline-button text-sm font-semibold underline underline-offset-4"`);
+    expect(html).toContain(`class="auth-inline-button font-semibold text-[var(--wp-primary)] underline underline-offset-4"`);
+  });
 });

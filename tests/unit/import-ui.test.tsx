@@ -47,13 +47,17 @@ describe("T17 import entry points", () => {
     expect(id).toMatch(/<a class="button-secondary" href="\/onboarding\/import">Impor CV<\/a>/);
   });
 
-  it("offers an Import CV card in S12 that opens S02", async () => {
+  it("offers an Import CV card in S12 that opens S02 and places Career Records above AI consent and Delete Account", async () => {
     const element = await ProfileWorkspace({ client: fakeClient() as never, profile, userEmail: "rina@example.test", locale: "en" });
     const html = renderToStaticMarkup(element);
     expect(html).toContain("Import from a CV");
     expect(html).toMatch(/<a class="button-secondary inline-flex" href="\/onboarding\/import">Import CV<\/a>/);
+    expect(html.indexOf('id="career-records-title"')).toBeLessThan(html.indexOf('id="ai-consent-title"'));
+    expect(html.indexOf('id="ai-consent-title"')).toBeLessThan(html.indexOf(`>${t("en", "account.delete.title")}</h2>`));
     const id = renderToStaticMarkup(await ProfileWorkspace({ client: fakeClient() as never, profile, userEmail: "rina@example.test", locale: "id" }));
     expect(id).toContain("Impor dari CV");
+    expect(id.indexOf('id="career-records-title"')).toBeLessThan(id.indexOf('id="ai-consent-title"'));
+    expect(id.indexOf('id="ai-consent-title"')).toBeLessThan(id.indexOf(`>${t("id", "account.delete.title")}</h2>`));
   });
 });
 

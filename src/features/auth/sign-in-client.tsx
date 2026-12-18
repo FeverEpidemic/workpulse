@@ -106,14 +106,14 @@ export function SignInClient({
             <FieldError state={signInState} field="password" locale={locale} id={signInPasswordErrorId} />
             <ActionFeedback state={signInState} locale={locale} returnTo={returnTo} />
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <button className="text-sm font-semibold underline underline-offset-4" type="button" onClick={() => setMode("recovery")}>
+              <button className="auth-inline-button text-sm font-semibold underline underline-offset-4" type="button" onClick={() => setMode("recovery")}>
                 {t(locale, "auth.forgotPassword")}
               </button>
               <SubmitButton pendingLabel={t(locale, "common.loading")}>{t(locale, "auth.signIn")}</SubmitButton>
             </div>
             <p className="border-t border-[var(--wp-border)] pt-4 text-sm text-[var(--wp-muted)]">
               {t(locale, "auth.noAccount")} {" "}
-              <button className="font-semibold text-[var(--wp-primary)] underline underline-offset-4" type="button" onClick={() => setMode("create-account")}>
+              <button className="auth-inline-button font-semibold text-[var(--wp-primary)] underline underline-offset-4" type="button" onClick={() => setMode("create-account")}>
                 {t(locale, "auth.createAccount")}
               </button>
             </p>
@@ -135,7 +135,7 @@ export function SignInClient({
             <SignUpLegalNote locale={locale} />
             <p className="text-sm text-[var(--wp-muted)]">
               {t(locale, "auth.haveAccount")} {" "}
-              <button className="font-semibold text-[var(--wp-primary)] underline underline-offset-4" type="button" onClick={() => setMode("sign-in")}>
+              <button className="auth-inline-button font-semibold text-[var(--wp-primary)] underline underline-offset-4" type="button" onClick={() => setMode("sign-in")}>
                 {t(locale, "auth.signIn")}
               </button>
             </p>
@@ -150,7 +150,7 @@ export function SignInClient({
             <FieldError state={recoveryState} field="email" locale={locale} id={recoveryEmailErrorId} />
             <ActionFeedback state={recoveryState} locale={locale} returnTo={returnTo} />
             <SubmitButton pendingLabel={t(locale, "common.loading")}>{t(locale, "auth.sendRecovery")}</SubmitButton>
-            <button className="block text-sm font-semibold underline underline-offset-4" type="button" onClick={() => setMode("sign-in")}>
+            <button className="auth-inline-button auth-inline-button--block text-sm font-semibold underline underline-offset-4" type="button" onClick={() => setMode("sign-in")}>
               {t(locale, "auth.backToSignIn")}
             </button>
           </form>

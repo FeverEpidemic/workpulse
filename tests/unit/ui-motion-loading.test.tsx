@@ -272,4 +272,11 @@ describe("T30 slow page recovery & toast lifecycle", () => {
     vi.advanceTimersByTime(5000);
     expect(event).not.toHaveBeenCalled();
   });
+
+  it("UI01 D2 keeps DashboardLoading single-column without the stale two-column wrapper", async () => {
+    requestLocale.locale = "en";
+    const html = renderToStaticMarkup(await Dashboard());
+    expect(html).toContain("dashboard-section");
+    expect(html).not.toContain("dashboard-loading-columns");
+  });
 });

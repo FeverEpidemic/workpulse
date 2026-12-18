@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
@@ -12,6 +15,7 @@ import {
 } from "@/domain/routes/achievement-filters";
 import { AchievementSourceCard } from "@/features/achievement/achievement-source-card";
 import { MetricsEditor } from "@/features/achievement/metrics-editor";
+import { SkillTags } from "@/features/achievement/skill-tags";
 import { t } from "@/i18n/messages";
 
 describe("factual CV bullet", () => {
@@ -174,5 +178,34 @@ describe("UI01 MetricsEditor tokens", () => {
     expect(html).toContain("border-[var(--color-border-default)]");
     expect(html).toContain("bg-[var(--color-bg-subtle)]");
     expect(html).not.toContain("border-[var(--color-border)]");
+  });
+
+  it("keeps SkillTags accessible ARIA structure while enlarging touch targets", () => {
+    const html = renderToStaticMarkup(
+      <SkillTags locale="en" value={["SQL", "Go"]} onChange={() => undefined} />,
+    );
+    expect(html).toContain('<span class="ui-badge skill-tag-chip">SQL<button type="button" class="skill-tag-remove" aria-label="Remove SQL">×</button></span>');
+    expect(html).toContain('<span class="ui-badge skill-tag-chip">Go<button type="button" class="skill-tag-remove" aria-label="Remove Go">×</button></span>');
+  });
+
+  it("enforces Fase 3 layout filters, dashboard hover, and 44px disclosure/touch CSS rules", () => {
+    const css = readFileSync(path.join(process.cwd(), "src/app/globals.css"), "utf8").replaceAll("\r\n", "\n");
+    const achievementsPage = readFileSync(
+      path.join(process.cwd(), "src/app/(workspace)/achievements/page.tsx"),
+      "utf8",
+    );
+    expect(achievementsPage).toContain('className="workspace-filter-form workspace-filter-form--single"');
+    expect(css).toContain(".workspace-filter-form.workspace-filter-form--single {\n  grid-template-columns: minmax(0, 22rem) auto;");
+    expect(css).toContain(".dashboard-row:not(:has(> time)) {\n  grid-template-columns: minmax(0, 1fr);\n}");
+    expect(css).toContain(".dashboard-row:hover span,");
+    expect(css).not.toContain(".dashboard-row:hover .dashboard-row span");
+    expect(css).toContain(".skill-tag-remove {\n  display: inline-flex;\n  min-width: var(--touch-target-min);\n  min-height: var(--touch-target-min);");
+    expect(css).toContain(".import-excerpt summary {\n  cursor: pointer;\n  min-height: var(--touch-target-min);\n  align-content: center;");
+    expect(css).toContain(".cv-pool summary {\n  cursor: pointer;\n  min-height: var(--touch-target-min);\n  align-content: center;");
+    expect(css).not.toMatch(/\.cv-pool summary\s*\{[^}]*display:\s*flex/);
+    expect(css).not.toMatch(/\.import-excerpt summary\s*\{[^}]*display:\s*flex/);
+    expect(css).toContain(".import-radio,\n.import-checkbox {\n  display: inline-flex;\n  align-items: center;\n  gap: var(--space-2);\n  min-height: var(--touch-target-min);");
+    expect(css).toContain(".auth-inline-button {\n  display: inline-flex;\n  min-height: var(--touch-target-min);");
+    expect(css).toContain(".landing-text-link {\n  box-sizing: border-box;\n  min-height: calc(var(--touch-target-min) + 2px);");
   });
 });
