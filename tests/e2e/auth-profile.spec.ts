@@ -1,84 +1,12 @@
 import { randomUUID } from "node:crypto";
 
-import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 
 import { expectEveryFieldErrorAssociated, expectNoWcagViolations } from "./helpers/accessibility";
+import { confirmFromMail } from "./helpers/fixture";
 
-const MAILPIT_ORIGIN = process.env["WORKPULSE_MAILPIT_URL"] ?? "http://127.0.0.1:54324";
 const INITIAL_PASSWORD = "Test-password-123!";
 const UPDATED_PASSWORD = "New-test-password-456!";
-
-interface MailAddress {
-  Address?: string;
-  Email?: string;
-}
-
-interface MailSummary {
-  ID: string;
-  Subject: string;
-  To: MailAddress[];
-}
-
-interface MailList {
-  messages?: MailSummary[];
-}
-
-interface MailDetail {
-  HTML?: string;
-  Text?: string;
-}
-
-async function waitForMail(
-  request: APIRequestContext,
-  email: string,
-  subject: RegExp,
-  timeoutMs = 60_000,
-): Promise<MailSummary> {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    const response = await request.get(`${MAILPIT_ORIGIN}/api/v1/messages?start=0&limit=50`);
-    if (response.ok()) {
-      const list = await response.json() as MailList;
-      const found = list.messages?.find((message) =>
-        message.Subject && subject.test(message.Subject) &&
-        message.To?.some((recipient) => (recipient.Address ?? recipient.Email ?? "").toLowerCase() === email.toLowerCase()),
-      );
-      if (found) return found;
-    }
-    await new Promise((resolve) => setTimeout(resolve, 400));
-  }
-  throw new Error(`No matching local Mailpit message arrived for ${email}.`);
-}
-
-async function emailActionLink(request: APIRequestContext, message: MailSummary, baseOrigin: string): Promise<string> {
-  const response = await request.get(`${MAILPIT_ORIGIN}/api/v1/message/${encodeURIComponent(message.ID)}`);
-  expect(response.ok()).toBeTruthy();
-  const detail = await response.json() as MailDetail;
-  const body = `${detail.HTML ?? ""}\n${detail.Text ?? ""}`;
-  const candidates = [...body.matchAll(/href\s*=\s*["']([^"']*\/auth\/confirm[^"']*)["']/gi)]
-    .map((match) => match[1]);
-  const rawLink = candidates[0] ?? body.match(/https?:\/\/[^\s"'<>]*\/auth\/confirm[^\s"'<>]*/i)?.[0];
-  expect(rawLink, "The local Auth email must link to the WorkPulse confirmation route").toBeTruthy();
-
-  const decoded = (rawLink as string)
-    .replaceAll("&amp;", "&")
-    .replaceAll("&#38;", "&")
-    .replaceAll("&#x3D;", "=")
-    .replaceAll("&quot;", "\"");
-  const url = new URL(decoded, baseOrigin);
-  expect(url.pathname).toBe("/auth/confirm");
-  expect(url.searchParams.has("token_hash") || url.searchParams.has("code")).toBe(true);
-  return `${baseOrigin}${url.pathname}${url.search}`;
-}
-
-async function confirmEmail(request: APIRequestContext, page: Page, email: string, subject: RegExp, baseOrigin: string): Promise<void> {
-  const message = await waitForMail(request, email, subject);
-  const link = await emailActionLink(request, message, baseOrigin);
-  // Click from an opaque-origin page, as a mail client would. A plain goto has no
-  // initiator, so it sends SameSite=Strict cookies that a real email click does not.
-  await page.goto(`data:text/html,<a href="${encodeURIComponent(link)}">open</a>`);
-  await page.getByRole("link", { name: "open" }).click();
-}
 
 async function signIn(page: Page, email: string, password: string, returnTo: string): Promise<void> {
   await page.goto(`/sign-in?returnTo=${encodeURIComponent(returnTo)}`);
@@ -177,7 +105,7 @@ test("email auth, onboarding, profile recovery, conflict recovery, and foundatio
   await page.getByRole("button", { name: "Create account", exact: true }).last().click();
   await expect(page.getByRole("status")).toContainText("Check your inbox");
 
-  await confirmEmail(request, page, email, /confirm/i, String(testInfo.project.use.baseURL));
+  await confirmFromMail(request, page, email, String(testInfo.project.use.baseURL), /confirm/i);
   await expect(page).toHaveURL(/\/onboarding\/import$/);
   await page.getByRole("link", { name: "Start manually" }).click();
   await expect(page).toHaveURL(/\/settings\/profile\?mode=onboarding$/);
@@ -203,7 +131,7 @@ test("email auth, onboarding, profile recovery, conflict recovery, and foundatio
   await page.getByLabel("Password", { exact: true }).fill(INITIAL_PASSWORD);
   await page.getByRole("button", { name: "Create account", exact: true }).last().click();
   await expect(page.getByRole("status")).toContainText("Check your inbox");
-  await confirmEmail(request, page, otherEmail, /confirm/i, String(testInfo.project.use.baseURL));
+  await confirmFromMail(request, page, otherEmail, String(testInfo.project.use.baseURL), /confirm/i);
   await expect(page).toHaveURL(/\/onboarding\/import$/);
   await page.getByRole("link", { name: "Start manually" }).click();
   await expect(page).toHaveURL(/\/settings\/profile\?mode=onboarding$/);
@@ -477,7 +405,7 @@ test("email auth, onboarding, profile recovery, conflict recovery, and foundatio
   await page.getByLabel("Email address").fill(email);
   await page.getByRole("button", { name: "Send recovery link" }).click();
   await expect(page.getByRole("status")).toContainText("If an account matches that address");
-  await confirmEmail(request, page, email, /reset/i, String(testInfo.project.use.baseURL));
+  await confirmFromMail(request, page, email, String(testInfo.project.use.baseURL), /reset/i);
   await expect(page).toHaveURL(/\/update-password$/);
   await page.getByLabel("Password", { exact: true }).fill(UPDATED_PASSWORD);
   await page.getByLabel("Confirm password").fill(UPDATED_PASSWORD);

@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { expect, test, type Browser, type Locator, type Page, type TestInfo } from "@playwright/test";
@@ -8,7 +8,8 @@ import { expect, test, type Browser, type Locator, type Page, type TestInfo } fr
 import type { Database } from "../../src/server/supabase/database.types";
 import { parseInThread } from "../../src/server/documents/parse-in-thread.ts";
 import { expectNoWcagViolations } from "./helpers/accessibility";
-import { drainExportWorker, requireRealRenderer } from "./helpers/export-worker";
+import { writeVerificationShot } from "./helpers/fixture";
+import { drainExportWorker, requireRealRenderer } from "./helpers/workers";
 
 type Client = SupabaseClient<Database>;
 type User = { id: string; email: string; password: string; client: Client };
@@ -254,8 +255,8 @@ async function expectNoOverflow(page: Page, name: string) {
 
 async function snapshot(page: Page, testInfo: TestInfo, name: string) {
   await expectNoWcagViolations(page, testInfo, name);
-  mkdirSync(SHOTS, { recursive: true });
-  const shot = await page.screenshot({ fullPage: true, path: `${SHOTS}/${name}.png` });
+  const shot = await writeVerificationShot(page, `${SHOTS}/${name}.png`, { fullPage: true })
+    ?? await page.screenshot({ fullPage: true });
   await testInfo.attach(name, { body: shot, contentType: "image/png" });
 }
 
@@ -516,6 +517,7 @@ test("an expired file says so and offers Regenerate, which makes a new export", 
   await readyCv(user);
   await signIn(page, user);
   await exportButton(page).click();
+  await expect(status(page)).toContainText("Waiting to start");
   expect(await drainExportWorker("fake")).toMatchObject({ claimed: 1, succeeded: 1 });
   await expect(status(page)).toContainText("PDF ready", { timeout: 30_000 });
   const [first] = await exportRows(user);
@@ -542,6 +544,7 @@ test("when the PDF pages cannot be loaded the page says so, offers Try again, an
   await readyCv(user);
   await signIn(page, user);
   await exportButton(page).click();
+  await expect(status(page)).toContainText("Waiting to start");
   expect(await drainExportWorker("fake")).toMatchObject({ claimed: 1, succeeded: 1 });
   await expect(status(page)).toContainText("PDF ready", { timeout: 30_000 });
   await expect(pages(page)).toHaveAttribute("data-phase", "ready", { timeout: 30_000 });
@@ -600,6 +603,7 @@ test("isolation: another account cannot see, download or retry an export, and th
   await saveCvEdits(owner, { title: `CV ${SENTINEL}`, item_overrides: [{ item_id: await itemIdFor(owner, achievement), override_text: `Wording ${SENTINEL}` }] });
   const ownerSession = await secondSession(browser, owner, String(testInfo.project.use.baseURL));
   await ownerSession.page.getByTestId("cv-export-export").click();
+  await expect(ownerSession.page.getByTestId("cv-export-status")).toContainText("Waiting to start");
   expect(await drainExportWorker("fake")).toMatchObject({ claimed: 1, succeeded: 1 });
   await expect(ownerSession.page.getByTestId("cv-export-status")).toContainText("PDF ready", { timeout: 30_000 });
   await expect(ownerSession.page.locator("body")).toContainText(SENTINEL);
@@ -774,13 +778,13 @@ test("long CV in Bahasa Indonesia and English: every page of the real PDF is dra
     expect(total).toBeGreaterThan(1);
     expect(total).toBeLessThanOrEqual(20);
     await expect(pages(page)).toHaveAttribute("data-phase", "ready", { timeout: 60_000 });
-    mkdirSync(SHOTS, { recursive: true });
     for (let number = 1; number <= total; number += 1) {
       await expect(page.getByTestId("cv-pdf-indicator")).toHaveText(`Page ${number} of ${total}`);
       await expectPageDrawn(page, `${locale} page ${number}`, number);
       const box = await ink(page);
       expectInsideMargins(box, `${locale} page ${number}`);
-      const shot = await canvas(page).screenshot({ path: `${SHOTS}/pdf-${locale}-page-${number}.png` });
+      const shot = await writeVerificationShot(canvas(page), `${SHOTS}/pdf-${locale}-page-${number}.png`)
+        ?? await canvas(page).screenshot();
       await testInfo.attach(`pdf-${locale}-page-${number}`, { body: shot, contentType: "image/png" });
       if (number < total) await press(page, page.getByTestId("cv-pdf-next"));
     }

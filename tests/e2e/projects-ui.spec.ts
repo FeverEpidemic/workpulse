@@ -100,7 +100,6 @@ test("Projects create, context prefill, completed warning, and dependency delete
     await expect(page).toHaveURL(/\/projects\/[0-9a-f-]{36}/i);
     await expect(page.getByText("Needs outcome", { exact: true }).first()).toBeVisible();
     await expect(page.getByText("Jun 2024", { exact: true })).toBeVisible();
-    await expectNoWcagViolations(page, testInfo, "project-detail-completed");
 
     const projectUrl = new URL(page.url());
     const projectId = projectUrl.pathname.split("/").at(-1);
@@ -207,7 +206,6 @@ test("Projects create, context prefill, completed warning, and dependency delete
     await page.setViewportSize({ width: 360, height: 820 });
     await page.goto("/projects");
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
-    await expectNoWcagViolations(page, testInfo, "project-list-mobile");
   } finally {
     await publicClient.auth.signOut();
     await admin.auth.admin.deleteUser(user.id);

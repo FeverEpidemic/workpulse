@@ -1,12 +1,13 @@
 import { randomBytes, randomUUID } from "node:crypto";
-import { existsSync, mkdirSync } from "node:fs";
+import { existsSync } from "node:fs";
 
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { expect, test, type Browser, type Cookie, type Page, type Request } from "@playwright/test";
 
 import type { Database } from "../../src/server/supabase/database.types";
 import { expectNoWcagViolations } from "./helpers/accessibility";
-import { sql } from "./helpers/account-deletion-worker";
+import { writeVerificationShot } from "./helpers/fixture";
+import { sql } from "./helpers/workers";
 
 // T29 Google sign-in against the local Supabase stack. Google itself is never loaded: every request to
 // accounts.google.com is fulfilled here and recorded. A Google-only account is made by turning the email identity of
@@ -136,7 +137,6 @@ test.beforeAll(async () => {
     throw new Error(providerOffMessage);
   }
   admin = createClient<Database>(url, secretKey, clientOptions);
-  mkdirSync(SHOTS, { recursive: true });
 });
 
 test.afterAll(async () => {
@@ -196,7 +196,7 @@ for (const width of [360, 1440]) {
       await page.waitForLoadState("networkidle");
       expect(await horizontalOverflow(page)).toEqual({ page: false, dialog: false });
       await expectNoWcagViolations(page, testInfo, `s01-google-${width}-${theme}`);
-      await page.locator("section.app-card").screenshot({ path: `${SHOTS}/s01-google-${width}-${theme}.png`, animations: "disabled" });
+      await writeVerificationShot(page.locator("section.app-card"), `${SHOTS}/s01-google-${width}-${theme}.png`, { animations: "disabled" });
 
       await page.getByRole("button", { name: "Create account", exact: true }).click();
       expect(await horizontalOverflow(page)).toEqual({ page: false, dialog: false });
@@ -273,7 +273,7 @@ for (const width of [360, 1440]) {
       await expect(dialog.getByRole("button", { name: "Confirm with Google" })).toBeVisible();
       expect(await horizontalOverflow(page)).toEqual({ page: false, dialog: false });
       await expectNoWcagViolations(page, testInfo, `s12-google-${width}-${theme}`);
-      await page.screenshot({ path: `${SHOTS}/s12-delete-google-${width}-${theme}.png`, animations: "disabled" });
+      await writeVerificationShot(page, `${SHOTS}/s12-delete-google-${width}-${theme}.png`, { animations: "disabled" });
     });
   }
 }

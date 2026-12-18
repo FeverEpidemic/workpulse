@@ -233,14 +233,14 @@ Tujuan fase ini adalah menyatukan runner terlebih dahulu dan membuktikan **semua
 
 ### Fase 3 — Unifikasi Harness E2E, `storageState`, `page.clock` & Gating Screenshot (`36 → ~27 File`)
 
-- [ ] Buat `tests/e2e/helpers/fixture.ts` dan `tests/e2e/helpers/workers.ts` (§3.2); hapus `helpers/{account-deletion,ai,export,import}-worker.ts` dan `helpers/release-fixture.ts`.
-- [ ] Perbarui `helpers/motion-loading.ts`, `motion-loading.spec.ts`, dan `release-a11y.spec.ts`:
+- [x] Buat `tests/e2e/helpers/fixture.ts` dan `tests/e2e/helpers/workers.ts` (§3.2); hapus `helpers/{account-deletion,ai,export,import}-worker.ts` dan `helpers/release-fixture.ts`.
+- [x] Perbarui `helpers/motion-loading.ts`, `motion-loading.spec.ts`, dan `release-a11y.spec.ts`:
   - Hapus duplikasi 4x loop `T30 pending and progress` & `T30 skeleton and reload` dari `release-a11y.spec.ts` (pertahankan pemeriksaan Axe pada state T30 di `motion-loading.spec.ts`).
   - Gunakan `page.clock` untuk memajukan timer UI lambat (`3s`, `8s`, `30s`, `4,5s`) sehingga tidak ada lagi tunggu pasif 35 detik × 4 viewport/tema.
   - Ganti seluruh penulisan screenshot disk di semua spec E2E dengan `writeVerificationShot` (default tidak menulis ke `docs/verification/`).
-- [ ] Gabungkan `evidence-api.spec.ts` + `evidence-ui.spec.ts` → `evidence.spec.ts`, serta padatkan `m2-manual-journey.spec.ts` + `m3-assisted-journey.spec.ts` + `m4-cv-journey.spec.ts` → `manual-journey.spec.ts` (pastikan penjaga non-AI dan test mismatch timezone `Pacific/Pago_Pago` vs `Pacific/Kiritimati` tetap ada dan lulus!).
-- [ ] Migrasikan spec fitur ke `helpers/fixture.ts` (`storageStateFor` untuk menghindari login UI berulang di luar spec auth) dan `helpers/workers.ts` (*in-process*, kecuali `runWorkerCliOnce` di `m5-pilot-journey.spec.ts`), serta pangkas pemanggilan `expectNoWcagViolations` statis yang duplikat dengan matriks 20-layar `release-a11y.spec.ts`.
-- [ ] Jalankan `pnpm test:e2e:build`, lalu jalankan seluruh project E2E dengan `WORKPULSE_E2E_SKIP_BUILD=1`:
+- [x] Gabungkan `evidence-api.spec.ts` + `evidence-ui.spec.ts` → `evidence.spec.ts`, serta padatkan `m2-manual-journey.spec.ts` + `m3-assisted-journey.spec.ts` + `m4-cv-journey.spec.ts` → `manual-journey.spec.ts` (pastikan penjaga non-AI dan test mismatch timezone `Pacific/Pago_Pago` vs `Pacific/Kiritimati` tetap ada dan lulus!).
+- [x] Migrasikan spec fitur ke `helpers/fixture.ts` (`storageStateFor` untuk menghindari login UI berulang di luar spec auth) dan `helpers/workers.ts` (*in-process*, kecuali `runWorkerCliOnce` di `m5-pilot-journey.spec.ts`), serta pangkas pemanggilan `expectNoWcagViolations` statis yang duplikat dengan matriks 20-layar `release-a11y.spec.ts`.
+- [x] Jalankan `pnpm test:e2e:build`, lalu jalankan seluruh project E2E dengan `WORKPULSE_E2E_SKIP_BUILD=1`:
   - `pnpm test:e2e`
   - `pnpm test:e2e:core`
   - `pnpm test:e2e:assisted`
@@ -248,8 +248,8 @@ Tujuan fase ini adalah menyatukan runner terlebih dahulu dan membuktikan **semua
   - `pnpm test:e2e:account`
   - `pnpm test:e2e:release`
   - `pnpm test:e2e:auth-google`
-- [ ] Verifikasi `git status --short` tidak menyentuh satu pun file di `docs/verification/*-screenshots/`, dan `pnpm ops:check` keluar `0`.
-- [ ] Tulis receipt `docs/verification/TS01-phase3-e2e-slimming.md` (catat durasi per project dan perbandingan terhadap baseline), lalu commit.
+- [x] Verifikasi `git status --short` tidak menyentuh satu pun file di `docs/verification/*-screenshots/`, dan `pnpm ops:check` keluar `0`.
+- [x] Tulis receipt `docs/verification/TS01-phase3-e2e-slimming.md` (catat durasi per project dan perbandingan terhadap baseline), lalu commit.
 
 ### Fase 4 — Harness Integration Bersama, Batch SQL & Pemangkasan Overlap pgTAP (`35 → ~24 File`)
 

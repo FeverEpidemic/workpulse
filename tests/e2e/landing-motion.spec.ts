@@ -42,7 +42,14 @@ test.describe("T32 hero story", () => {
     await page.bringToFront();
     await page.goto("/");
     expect(await page.evaluate(() => document.visibilityState)).toBe("visible");
-    await expect(stack(page)).toHaveAttribute("data-phase", "done", { timeout: 8_000 });
+    await expect
+      .poll(
+        async () =>
+          (await page.evaluate(() => window.__storyLog.at(-1)?.[1] ?? "")) === "done" &&
+          (await stack(page).getAttribute("data-phase")) === "done",
+        { timeout: 8_000 },
+      )
+      .toBe(true);
 
     const log = await page.evaluate(() => window.__storyLog);
     const phases = log.map(([, phase]) => phase);

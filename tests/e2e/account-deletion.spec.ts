@@ -1,12 +1,13 @@
 import { randomBytes, randomUUID } from "node:crypto";
-import { existsSync, mkdirSync } from "node:fs";
+import { existsSync } from "node:fs";
 
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { expect, test, type Browser, type Cookie, type Page, type TestInfo } from "@playwright/test";
 
 import type { Database } from "../../src/server/supabase/database.types";
 import { expectNoWcagViolations } from "./helpers/accessibility";
-import { drainUntilCompleted, objectCount, receiptStatus, sql } from "./helpers/account-deletion-worker";
+import { writeVerificationShot } from "./helpers/fixture";
+import { drainUntilCompleted, objectCount, receiptStatus, sql } from "./helpers/workers";
 
 type Client = SupabaseClient<Database>;
 type User = { id: string; email: string; password: string };
@@ -131,7 +132,6 @@ async function setTheme(page: Page, theme: "light" | "dark", baseURL: string): P
 test.beforeAll(() => {
   const { url, secretKey } = config();
   admin = createClient<Database>(url, secretKey, clientOptions);
-  mkdirSync(SHOTS, { recursive: true });
 });
 
 test.afterAll(async () => {
@@ -299,7 +299,7 @@ for (const theme of ["light", "dark"] as const) {
       await card.scrollIntoViewIfNeeded();
       expect((await overflow(page)).page, "closed state overflows").toBe(false);
       await expectNoWcagViolations(page, testInfo, `closed-${width}-${theme}`);
-      await card.screenshot({ path: `${SHOTS}/s12-delete-closed-${width}-${theme}.png`, animations: "disabled" });
+      await writeVerificationShot(card, `${SHOTS}/s12-delete-closed-${width}-${theme}.png`, { animations: "disabled" });
 
       await openDialog(page);
       await expect(dialogOf(page).getByText("Activities: 0", { exact: true })).toBeVisible();
@@ -307,7 +307,7 @@ for (const theme of ["light", "dark"] as const) {
       expect(open.page, "open state overflows the page").toBe(false);
       expect(open.dialog, "open state overflows the dialog").toBe(false);
       await expectNoWcagViolations(page, testInfo, `open-${width}-${theme}`);
-      await page.screenshot({ path: `${SHOTS}/s12-delete-open-${width}-${theme}.png`, animations: "disabled" });
+      await writeVerificationShot(page, `${SHOTS}/s12-delete-open-${width}-${theme}.png`, { animations: "disabled" });
 
       await passwordOf(page).fill("wrong-password-Aa1!");
       await confirmationOf(page).fill(user.email);
@@ -317,7 +317,7 @@ for (const theme of ["light", "dark"] as const) {
       expect(failed.page, "error state overflows the page").toBe(false);
       expect(failed.dialog, "error state overflows the dialog").toBe(false);
       await expectNoWcagViolations(page, testInfo, `error-${width}-${theme}`);
-      await page.screenshot({ path: `${SHOTS}/s12-delete-error-${width}-${theme}.png`, animations: "disabled" });
+      await writeVerificationShot(page, `${SHOTS}/s12-delete-error-${width}-${theme}.png`, { animations: "disabled" });
       expect(receiptStatus(user.id)).toBe("none");
     });
   }

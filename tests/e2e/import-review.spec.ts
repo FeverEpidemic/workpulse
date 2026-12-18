@@ -7,7 +7,7 @@ import { expect, test, type Locator, type Page, type TestInfo } from "@playwrigh
 import type { Database } from "../../src/server/supabase/database.types";
 import { CV_LINES, cvPdf } from "../import-fixtures";
 import { expectEveryFieldErrorAssociated, expectNoWcagViolations } from "./helpers/accessibility";
-import { drainImportWorker, type ImportWorkerScenario } from "./helpers/import-worker";
+import { drainImportWorker, type ImportWorkerScenario } from "./helpers/workers";
 
 type Client = SupabaseClient<Database>;
 type User = { id: string; email: string; password: string };

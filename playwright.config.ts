@@ -75,8 +75,7 @@ export default defineConfig({
         "projects-ui.spec.ts",
         "achievements-ui.spec.ts",
         "dashboard-timeline.spec.ts",
-        "evidence-api.spec.ts",
-        "evidence-ui.spec.ts",
+        "evidence.spec.ts",
       ],
     },
     {
@@ -100,9 +99,7 @@ export default defineConfig({
       name: "account",
       testMatch: [
         "account-deletion.spec.ts",
-        "m2-manual-journey.spec.ts",
-        "m3-assisted-journey.spec.ts",
-        "m4-cv-journey.spec.ts",
+        "manual-journey.spec.ts",
         "m5-pilot-journey.spec.ts",
       ],
     },

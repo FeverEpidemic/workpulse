@@ -1,14 +1,11 @@
-import { mkdirSync } from "node:fs";
-
 import { expect, test, type Browser, type Page, type TestInfo } from "@playwright/test";
 
 import { collectWcagViolations, type WcagFinding } from "./helpers/accessibility";
-import { admin, createUser, removeUsers, signIn, type User } from "./helpers/release-fixture";
+import { admin, createUser, removeUsers, signIn, storageStateFor, writeVerificationShot, type User } from "./helpers/fixture";
 
 // T32 acceptance 1-8 and 14-18 against a production build. Motion (9-13) is in landing-motion.spec.ts.
 
 const SHOTS = "docs/verification/T32-screenshots";
-const WRITE_SHOTS = process.env["T32_WRITE_SCREENSHOTS"] === "1";
 const SIGN_UP = "/sign-in?mode=create-account";
 const PROTECTED = /^\/(dashboard|activity|achievements|projects|cv|timeline|settings|onboarding|imports)(\/|\?|$)/;
 const TITLE_EN = "You sit down to update your CV and can't remember what you did last year.";
@@ -68,8 +65,9 @@ test.describe("T32 root route", () => {
     await expect(page.getByRole("heading", { level: 1, name: TITLE_EN })).toBeVisible();
   });
 
-  test("an onboarded account still lands on the dashboard", async ({ page }) => {
-    await signIn(page, onboarded, "/dashboard");
+  test("an onboarded account still lands on the dashboard", async ({ page, browser }, testInfo) => {
+    const baseURL = String(testInfo.project.use.baseURL);
+    await page.context().addCookies((await storageStateFor(browser, onboarded, baseURL)).cookies);
     await page.goto("/");
     await expect(page).toHaveURL(/\/dashboard$/);
     await expect(page.locator(".landing")).toHaveCount(0);
@@ -114,8 +112,9 @@ test.describe("T32 first-visit locale", () => {
   });
 
   test("an onboarded profile's locale beats cookie and header", async ({ browser }, testInfo) => {
+    const baseURL = String(testInfo.project.use.baseURL);
     const { context, page } = await guest(browser, testInfo, { locale: "en" });
-    await signIn(page, onboarded, "/dashboard");
+    await context.addCookies((await storageStateFor(browser, onboarded, baseURL)).cookies);
     await page.goto("/privacy");
     await expect(page.locator("html")).toHaveAttribute("lang", "id");
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("Kebijakan Privasi");
@@ -347,38 +346,38 @@ test.describe("T32 responsive and accessible", () => {
 
   test("axe finds no WCAG 2.2 AA violation at 360 and 1440, light and dark, en and id", async ({ browser }, testInfo) => {
     test.setTimeout(600_000);
-    if (WRITE_SHOTS) mkdirSync(SHOTS, { recursive: true });
     const findings: (WcagFinding & { where: string })[] = [];
     for (const width of [360, 1440]) {
       for (const theme of ["light", "dark"] as const) {
         for (const locale of ["en", "id"] as const) {
-          for (const path of ["/", "/privacy", "/terms"]) {
-            const { context, page } = await guest(browser, testInfo, { width, height: width === 360 ? 800 : 900, theme, locale });
-            await page.goto(path);
-            if (path === "/") await settleLanding(page);
-            const where = `${path} ${width} ${theme} ${locale}`;
-            for (const finding of await collectWcagViolations(page)) findings.push({ ...finding, where });
-            if (WRITE_SHOTS && path === "/") {
-              await page.screenshot({ path: `${SHOTS}/landing-hero-${width}-${theme}-${locale}.png` });
-              // A viewport shot: element shots taller than the viewport enlarge it and misplace the fixed skip link.
-              await page.locator("#landing-how").evaluate((element) => element.scrollIntoView({ block: "start" }));
-              await page.screenshot({ path: `${SHOTS}/landing-demo-${width}-${theme}-${locale}.png` });
+          const { context, page } = await guest(browser, testInfo, { width, height: width === 360 ? 800 : 900, theme, locale });
+          try {
+            for (const path of ["/", "/privacy", "/terms"]) {
+              await page.goto(path);
+              if (path === "/") await settleLanding(page);
+              const where = `${path} ${width} ${theme} ${locale}`;
+              for (const finding of await collectWcagViolations(page)) findings.push({ ...finding, where });
+              if (path === "/") {
+                await writeVerificationShot(page, `${SHOTS}/landing-hero-${width}-${theme}-${locale}.png`);
+                // A viewport shot: element shots taller than the viewport enlarge it and misplace the fixed skip link.
+                await page.locator("#landing-how").evaluate((element) => element.scrollIntoView({ block: "start" }));
+                await writeVerificationShot(page, `${SHOTS}/landing-demo-${width}-${theme}-${locale}.png`);
+              }
+              if (path === "/privacy" && width === 360 && locale === "id") {
+                await writeVerificationShot(page, `${SHOTS}/privacy-360-${theme}-id.png`);
+              }
             }
-            if (WRITE_SHOTS && path === "/privacy" && width === 360 && locale === "id") {
-              await page.screenshot({ path: `${SHOTS}/privacy-360-${theme}-id.png` });
-            }
+          } finally {
             await context.close();
           }
         }
       }
     }
-    if (WRITE_SHOTS) {
-      const { context, page } = await guest(browser, testInfo, { width: 360, height: 800, locale: "id" });
-      await page.goto(SIGN_UP);
-      await page.locator("#sign-up-form").scrollIntoViewIfNeeded();
-      await page.screenshot({ path: `${SHOTS}/sign-up-360-light-id.png`, fullPage: true });
-      await context.close();
-    }
+    const { context, page } = await guest(browser, testInfo, { width: 360, height: 800, locale: "id" });
+    await page.goto(SIGN_UP);
+    await page.locator("#sign-up-form").scrollIntoViewIfNeeded();
+    await writeVerificationShot(page, `${SHOTS}/sign-up-360-light-id.png`, { fullPage: true });
+    await context.close();
     await testInfo.attach("t32-axe.json", { body: JSON.stringify(findings, null, 2), contentType: "application/json" });
     expect(findings).toEqual([]);
   });

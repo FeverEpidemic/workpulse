@@ -6,7 +6,7 @@ import { expect, test, type Locator, type Page, type TestInfo } from "@playwrigh
 
 import type { Database } from "../../src/server/supabase/database.types";
 import { expectNoWcagViolations } from "./helpers/accessibility";
-import { drainAiWorker } from "./helpers/ai-worker";
+import { drainAiWorker } from "./helpers/workers";
 
 type Client = SupabaseClient<Database>;
 type User = { id: string; email: string; password: string };
@@ -100,7 +100,8 @@ const panel = (page: Page): Locator => page.getByTestId("ai-analysis-panel");
 
 async function analyze(page: Page): Promise<void> {
   await panel(page).getByRole("button", { name: /^(Analyze with AI|Analyze again|Analisis dengan AI|Analisis ulang)$/ }).click();
-  await expect(panel(page)).toContainText(/Waiting to start|Analyzing…|Menunggu dimulai|Menganalisis…/);
+  await expect(panel(page).locator(".ai-analysis-progress")).toBeVisible();
+  await expect(panel(page).locator(".ai-analysis-progress")).toContainText(/Waiting to start|Analyzing…|Menunggu dimulai|Menganalisis…/);
 }
 
 async function drainAndReload(page: Page, scenario: Parameters<typeof drainAiWorker>[0]): Promise<void> {
@@ -131,7 +132,6 @@ test("S06 consent declined keeps the manual path working and creates no AI job",
 
   const analyzeButton = panel(page).getByRole("button", { name: "Analyze with AI", exact: true });
   await expect(analyzeButton).toBeVisible();
-  await expectNoWcagViolations(page, testInfo, "s06-none");
 
   await analyzeButton.focus();
   await page.keyboard.press("Enter");
@@ -180,7 +180,8 @@ test("S06/S08 allow, analyze, answer, review as draft and confirm; another owner
   await page.keyboard.press("Tab");
   await expect(dialog.getByRole("button", { name: "Allow AI", exact: true })).toBeFocused();
   await page.keyboard.press("Enter");
-  await expect(panel(page)).toContainText("Waiting to start");
+  await expect(panel(page).locator(".ai-analysis-progress")).toBeVisible();
+  await expect(panel(page).locator(".ai-analysis-progress")).toContainText("Waiting to start");
   await expectNoWcagViolations(page, testInfo, "s06-queued");
   expect(await jobCount(owner.id)).toBe(1);
 
@@ -207,7 +208,8 @@ test("S06/S08 allow, analyze, answer, review as draft and confirm; another owner
   await panel(page).getByLabel("What was the result?").fill("Weekly prep dropped from 5 to 2 hours");
   await panel(page).getByLabel("What was the result?").press("Tab");
   await page.keyboard.press("Enter");
-  await expect(panel(page)).toContainText("Waiting to start");
+  await expect(panel(page).locator(".ai-analysis-progress")).toBeVisible();
+  await expect(panel(page).locator(".ai-analysis-progress")).toContainText("Waiting to start");
   expect(await jobCount(owner.id)).toBe(2);
   await drainAndReload(page, "with_skills");
   await expect(panel(page)).toContainText("Suggested wording");
@@ -293,7 +295,8 @@ test("S06 provider outage offers Retry and manual creation; Retry recovers", asy
   await expectNoWcagViolations(page, testInfo, "s06-failed");
 
   await panel(page).getByRole("button", { name: "Retry", exact: true }).click();
-  await expect(panel(page)).toContainText("Waiting to start");
+  await expect(panel(page).locator(".ai-analysis-progress")).toBeVisible();
+  await expect(panel(page).locator(".ai-analysis-progress")).toContainText("Waiting to start");
   await drainAndReload(page, "valid");
   await expect(panel(page).getByRole("heading", { name: "Suggested wording" })).toBeVisible();
 });

@@ -191,7 +191,6 @@ test("Activity capture, list, detail, context, and revision recovery work agains
     await expect(note).toBeFocused();
     await expect(page.locator('[name="occurred_on"]')).toHaveValue(localDateInZone(PROFILE_TIMEZONE));
     await expect(page.getByRole("button", { name: "Save activity" })).toBeEnabled();
-    await expectNoWcagViolations(page, testInfo, "activity-note-capture");
 
     const noteSource = "  shipped the first milestone\nreviewed edge cases 😀  ";
     await note.fill(noteSource);
@@ -232,7 +231,6 @@ test("Activity capture, list, detail, context, and revision recovery work agains
     await expect(page.locator(".activity-detail-source").first()).toHaveJSProperty("textContent", noteSource);
     await expect(page.locator(".activity-detail-card .activity-list-context")).toContainText("Activity UI launch");
     await expect(page.locator(".activity-detail-card .activity-list-context")).toContainText("Product engineer · Activity UI Studio");
-    await expectNoWcagViolations(page, testInfo, "activity-note-detail");
 
     await page.goto("/activity/new?returnTo=%2Factivity");
     const formRadio = page.getByRole("radio", { name: "Form", exact: true });

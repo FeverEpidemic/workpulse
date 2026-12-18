@@ -7,8 +7,7 @@ import { expect, test, type Page, type TestInfo } from "@playwright/test";
 import type { Database } from "../../src/server/supabase/database.types";
 import { CV_LINES, cvPdf, DOCX_MIME, emptyDocx, pdfFixture, rulesCvPdf } from "../import-fixtures";
 import { expectNoWcagViolations } from "./helpers/accessibility";
-import { drainImportWorker } from "./helpers/import-worker";
-import { assignAiPlan, usageSql } from "../integration/ai-usage-support";
+import { drainImportWorker, assignAiPlan, sql } from "./helpers/workers";
 
 type Client = SupabaseClient<Database>;
 type User = { id: string; email: string; password: string };
@@ -87,7 +86,6 @@ async function uploadWithAi(page: Page, locale: "en" | "id" = "en") {
 }
 
 async function expectNoOverflow(page: Page, name: string) {
-  await page.waitForLoadState("networkidle");
   const size = await page.evaluate(() => ({ width: document.documentElement.clientWidth, scroll: document.documentElement.scrollWidth }));
   expect(size.scroll, `${name} should not overflow horizontally`).toBeLessThanOrEqual(size.width);
 }
@@ -497,7 +495,7 @@ async function profileRevision(userId: string): Promise<number> {
 }
 
 function importUnits(userId: string): number {
-  return Number(usageSql(`select coalesce(sum(units), 0) from internal.ai_usage where user_id = '${userId}' and bucket = 'import'`));
+  return Number(sql(`select coalesce(sum(units), 0) from internal.ai_usage where user_id = '${userId}' and bucket = 'import'`));
 }
 
 async function batchModes(userId: string) {
@@ -648,7 +646,7 @@ test("T28 a user with consent at the AI import limit still uploads, reading with
   assignAiPlan(user.id, "free");
   for (const window of ["day", "month"] as const) {
     const start = window === "day" ? "(now() at time zone 'UTC')::date" : "date_trunc('month', now() at time zone 'UTC')::date";
-    usageSql(
+    sql(
       `insert into internal.ai_usage (user_id, bucket, window_kind, window_start, units) values ('${user.id}', 'import', '${window}', ${start}, 3) ` +
       `on conflict (user_id, bucket, window_kind, window_start) do update set units = excluded.units`,
     );

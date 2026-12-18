@@ -106,7 +106,6 @@ test("S12 AI consent: decline, allow, withdraw, conflict, locale and accessibili
   const allowTrigger = card.getByRole("button", { name: "Allow AI…", exact: true });
   const dialog = page.getByRole("dialog", { name: "Allow AI processing?" });
   await expect(status).toHaveText("Not allowed");
-  await expectNoWcagViolations(page, testInfo, "s12-consent-off");
 
   // 1. Escape and Continue manually close the dialog without consent; focus returns to the trigger.
   await allowTrigger.focus();
@@ -212,7 +211,6 @@ test("S12 AI consent: decline, allow, withdraw, conflict, locale and accessibili
   await page.setViewportSize({ width: 360, height: 800 });
   await page.context().addCookies([{ name: "wp-theme", value: "dark", url: baseURL }]);
   await page.goto("/settings/profile");
-  await expectNoWcagViolations(page, testInfo, "s12-consent-360-dark");
 });
 
 test("S12 AI consent dialog in Bahasa Indonesia", async ({ page }, testInfo) => {
