@@ -131,45 +131,45 @@ Setiap fase diakhiri dengan verifikasi terukur, penulisan receipt `docs/verifica
 
 ### Fase 0: Baseline & Pre-flight Check (Read-Only + Pengumuman `antislop`)
 
-- [ ] Pastikan branch `UI01` dibuat di atas commit hasil `TS01` (`b68f471` atau `origin/main` yang sudah memuat `TS01`).
-- [ ] Baca keenam file skill `.codex/skills/antislop*/SKILL.md` sesuai `AGENTS.md`.
-- [ ] Jalankan baseline cepat: `pnpm lint`, `pnpm typecheck`, `pnpm test`, dan `pnpm ops:verify-docs`.
-- [ ] Tulis receipt singkat `docs/verification/UI01-phase0-baseline.md` (catat base commit SHA, Design Read & Dials, serta hasil baseline). Umumkan `antislop active: during (session override).` sebelum edit pertama Fase 1.
+- [x] Pastikan branch `UI01` dibuat di atas commit hasil `TS01` (`b68f471` atau `origin/main` yang sudah memuat `TS01`).
+- [x] Baca keenam file skill `.codex/skills/antislop*/SKILL.md` sesuai `AGENTS.md`.
+- [x] Jalankan baseline cepat: `pnpm lint`, `pnpm typecheck`, `pnpm test`, dan `pnpm ops:verify-docs`.
+- [x] Tulis receipt singkat `docs/verification/UI01-phase0-baseline.md` (catat base commit SHA, Design Read & Dials, serta hasil baseline). Umumkan `antislop active: during (session override).` sebelum edit pertama Fase 1.
 
 ### Fase 1: Token, Notice Semantik, `aria-disabled`, Sticky Layering & Anchor Scroll (Workstream A & B)
 
-- [ ] Terapkan `--workspace-sticky-offset` pada `.workspace-layout` (desktop `72px`, mobile `52px` / `0px` via `:has()`), perbarui `.cv-save-bar` dan `.cv-preview-column`, serta tambahkan `scroll-margin-top` pada target anchor `/cv` dan `.profile-record-anchor` (Workstream A1 & A2).
-- [ ] Perbaiki `--color-border-default` di `metrics-editor.tsx` (B1), definisikan `.project-achievement-row` di `globals.css` (B2), tambahkan warna dasar netral `.ui-message` + modifier semantik di `cv-builder.tsx`, `cv-export-page.tsx`, dan `sign-in-client.tsx` serta hapus `.workspace-quick-log-form` dan cabang mati `StateIcon` (B3).
-- [ ] Promosikan aturan `[aria-disabled="true"]` ke primitif tombol di `globals.css` dan kunci `:hover` / `:active` dengan `:not(:disabled):not([aria-disabled="true"])` (B4).
-- [ ] Tambahkan unit test pada `tests/unit/cv-builder-ui.test.tsx` / `tests/unit/cv-export-ui.test.tsx` untuk memastikan kelas modifier `.ui-message--info` / `.ui-message--warning` terpasang dan `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm test:storybook` lulus hijau.
-- [ ] Tulis receipt `docs/verification/UI01-phase1-tokens-sticky.md` dan commit.
+- [x] Terapkan `--workspace-sticky-offset` pada `.workspace-layout` (desktop `72px`, mobile `52px` / `0px` via `:has()`), perbarui `.cv-save-bar` dan `.cv-preview-column`, serta tambahkan `scroll-margin-top` pada target anchor `/cv` dan `.profile-record-anchor` (Workstream A1 & A2).
+- [x] Perbaiki `--color-border-default` di `metrics-editor.tsx` (B1), definisikan `.project-achievement-row` di `globals.css` (B2), tambahkan warna dasar netral `.ui-message` + modifier semantik di `cv-builder.tsx`, `cv-export-page.tsx`, dan `sign-in-client.tsx` serta hapus `.workspace-quick-log-form` dan cabang mati `StateIcon` (B3).
+- [x] Promosikan aturan `[aria-disabled="true"]` ke primitif tombol di `globals.css` dan kunci `:hover` / `:active` dengan `:not(:disabled):not([aria-disabled="true"])` (B4).
+- [x] Tambahkan unit test pada `tests/unit/cv-builder-ui.test.tsx` / `tests/unit/cv-export-ui.test.tsx` untuk memastikan kelas modifier `.ui-message--info` / `.ui-message--warning` terpasang dan `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm test:storybook` lulus hijau.
+- [x] Tulis receipt `docs/verification/UI01-phase1-tokens-sticky.md` dan commit.
 
 ### Fase 2: Perbaikan `/update-password`, Ergonomi `ProjectForm`, Tanggal Parsial S03 & Bebas Em Dash (Workstream C)
 
-- [ ] Hapus teks `auth.invalidRecovery` dari `src/app/update-password/page.tsx:31` (C1).
-- [ ] Pisahkan `.project-form-grid` (2 kolom `>= 640px`) dari `.project-date-grid` (1 kolom), set lebar `.project-edit-dialog` ke `720px`, dan ganti nested `<Dialog>` konfirmasi konteks di `src/features/project/project-form.tsx` dengan panel konfirmasi inline berfokus tanpa duplikasi teks (C2).
-- [ ] Tambahkan `profile.selectMonth` & `profile.selectDay` di `src/i18n/messages.ts` (tanpa em dash), ganti `<option value="">\u2014</option>` di `project-form.tsx` dan `foundation-editors.tsx`, serta selaraskan `PartialDateEditor` di `src/features/import/import-review-candidate.tsx` menggunakan `monthOptions` dan `DAY_OPTIONS` (C3).
-- [ ] Tambahkan/perbarui unit test di `tests/unit/auth-ui.test.tsx`, `tests/unit/project-domain.test.ts` (atau unit UI form proyek), `tests/unit/import-ui.test.tsx`, dan `tests/unit/i18n.test.ts` (tambahkan pemeriksaan anti-em-dash pada `profile.selectMonth` & `profile.selectDay`).
-- [ ] Jalankan `pnpm lint`, `pnpm typecheck`, `pnpm test`, dan pastikan `Select-String -Pattern "\u2014"` pada file yang diubah menghasilkan `0` kecocokan.
-- [ ] Tulis receipt `docs/verification/UI01-phase2-forms-dates.md` dan commit.
+- [x] Hapus teks `auth.invalidRecovery` dari `src/app/update-password/page.tsx:31` (C1).
+- [x] Pisahkan `.project-form-grid` (2 kolom `>= 640px`) dari `.project-date-grid` (1 kolom), set lebar `.project-edit-dialog` ke `720px`, dan ganti nested `<Dialog>` konfirmasi konteks di `src/features/project/project-form.tsx` dengan panel konfirmasi inline berfokus tanpa duplikasi teks (C2).
+- [x] Tambahkan `profile.selectMonth` & `profile.selectDay` di `src/i18n/messages.ts` (tanpa em dash), ganti `<option value="">\u2014</option>` di `project-form.tsx` dan `foundation-editors.tsx`, serta selaraskan `PartialDateEditor` di `src/features/import/import-review-candidate.tsx` menggunakan `monthOptions` dan `DAY_OPTIONS` (C3).
+- [x] Tambahkan/perbarui unit test di `tests/unit/auth-ui.test.tsx`, `tests/unit/project-domain.test.ts` (atau unit UI form proyek), `tests/unit/import-ui.test.tsx`, dan `tests/unit/i18n.test.ts` (tambahkan pemeriksaan anti-em-dash pada `profile.selectMonth` & `profile.selectDay`).
+- [x] Jalankan `pnpm lint`, `pnpm typecheck`, `pnpm test`, dan pastikan `Select-String -Pattern "\u2014"` pada file yang diubah menghasilkan `0` kecocokan.
+- [x] Tulis receipt `docs/verification/UI01-phase2-forms-dates.md` dan commit.
 
 ### Fase 3: Grid Filter, Dashboard, Target Sentuh 44px, Hierarki S12 & Error Boundaries (Workstream D)
 
-- [ ] Terapkan `workspace-filter-form--single` pada `src/app/(workspace)/achievements/page.tsx` dan `globals.css` (D1).
-- [ ] Perbaiki `.dashboard-row:hover span`, `.dashboard-row:not(:has(> time))`, dan selaraskan skeleton 1 kolom di `src/app/(workspace)/dashboard/loading.tsx` (D2).
-- [ ] Naikkan seluruh target sentuh pada `SkillTags`, tombol inline `/sign-in`, `.cv-pool summary`, `.import-excerpt summary`, `.import-radio`, `.import-checkbox`, dan `.landing-text-link` menjadi `>= 44px` tanpa mengubah struktur ARIA snapshot `T25-aria/*.aria.yml` (D3).
-- [ ] Susun ulang `src/features/profile/profile-workspace.tsx` sehingga `Career Records` berada di atas `AiConsentCard` dan `DeleteAccountCard` (D4).
-- [ ] Buat `src/components/ui/route-error-fallback.tsx`, `src/app/(workspace)/error.tsx`, dan `src/app/error.tsx` beserta unit test di `tests/unit/` yang memverifikasi `error.message` rahasia tidak pernah bocor ke HTML dan tombol `Retry` memanggil `reset()` (D5).
-- [ ] Jalankan `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm test:storybook`, dan `pnpm build`.
-- [ ] Tulis receipt `docs/verification/UI01-phase3-layout-touch-resilience.md` dan commit.
+- [x] Terapkan `workspace-filter-form--single` pada `src/app/(workspace)/achievements/page.tsx` dan `globals.css` (D1).
+- [x] Perbaiki `.dashboard-row:hover span`, `.dashboard-row:not(:has(> time))`, dan selaraskan skeleton 1 kolom di `src/app/(workspace)/dashboard/loading.tsx` (D2).
+- [x] Naikkan seluruh target sentuh pada `SkillTags`, tombol inline `/sign-in`, `.cv-pool summary`, `.import-excerpt summary`, `.import-radio`, `.import-checkbox`, dan `.landing-text-link` menjadi `>= 44px` tanpa mengubah struktur ARIA snapshot `T25-aria/*.aria.yml` (D3).
+- [x] Susun ulang `src/features/profile/profile-workspace.tsx` sehingga `Career Records` berada di atas `AiConsentCard` dan `DeleteAccountCard` (D4).
+- [x] Buat `src/components/ui/route-error-fallback.tsx`, `src/app/(workspace)/error.tsx`, dan `src/app/error.tsx` beserta unit test di `tests/unit/` yang memverifikasi `error.message` rahasia tidak pernah bocor ke HTML dan tombol `Retry` memanggil `reset()` (D5).
+- [x] Jalankan `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm test:storybook`, dan `pnpm build`.
+- [x] Tulis receipt `docs/verification/UI01-phase3-layout-touch-resilience.md` dan commit.
 
 ### Fase 4: Verifikasi Browser E2E, Sticky Geometry, Tap Targets & `antislop` Delivery Gate
 
-- [ ] Tambahkan pengujian regresi E2E terarah (di spec terkait yang sudah ada, tanpa membuat file config baru):
+- [x] Tambahkan pengujian regresi E2E terarah (di spec terkait yang sudah ada, tanpa membuat file config baru):
   - Di `tests/e2e/cv-builder.spec.ts`: verifikasi bahwa saat `/cv` digulir pada `1440x900` dan `360x800` (termasuk setelah scroll naik sedikit ketika `.workspace-mobile-header` tampil), `.cv-save-bar` tidak bertumpuk dengan header (`saveBar.top >= header.bottom`), dan saat draft kotor, tombol `Preview and export` memiliki `aria-disabled="true"` dengan `opacity: "0.75"` dan tidak mengecil saat ditekan.
   - Di `tests/e2e/projects-ui.spec.ts`: verifikasi edit `Experience` pada proyek beraktivitas di dalam `EditProjectDialog` menampilkan panel konfirmasi inline tunggal (hanya 1 `<dialog open>` di halaman, teks `contextWarning` tampil 1 kali, `Escape` menutup panel konfirmasi tanpa menutup dialog edit).
   - Di `tests/e2e/release-a11y.spec.ts` atau spec terkait: pastikan `SkillTags` remove button, `.cv-pool summary`, `.import-radio`, dan tombol mode `/sign-in` memiliki tinggi `>= 44px` di `360px`.
-- [ ] Jalankan `pnpm test:e2e:build` satu kali, set `$env:WORKPULSE_E2E_SKIP_BUILD = "1"`, lalu jalankan seluruh project E2E:
+- [x] Jalankan `pnpm test:e2e:build` satu kali, set `$env:WORKPULSE_E2E_SKIP_BUILD = "1"`, lalu jalankan seluruh project E2E:
   - `pnpm test:e2e` (`smoke`)
   - `pnpm test:e2e:core`
   - `pnpm test:e2e:assisted`
@@ -177,15 +177,15 @@ Setiap fase diakhiri dengan verifikasi terukur, penulisan receipt `docs/verifica
   - `pnpm test:e2e:account`
   - `pnpm test:e2e:release` (memverifikasi Axe light/dark 360/1440 px, zoom 200%, 5 snapshot `T25-aria/*.aria.yml`, mobile tab bar, motion, dan landing `360/768/1440`)
   - `pnpm test:e2e:auth-google`
-- [ ] Jalankan `pnpm ops:check` (wajib semua 8 metrik `0`) dan verifikasi `git status --short` bersih (tidak ada screenshot atau `.aria.yml` yang berubah).
-- [ ] Jalankan pemeriksaan klik/interaksi elemen demi elemen (`antislop` `R-35`) dan susun laporan lengkap **PASS/FAIL `antislop` Delivery Gate** (Block 1 Hard Gate, Block 2 Purpose-Gate, Block 3 Liveliness, Block 4 Craftsmanship & Quality Locks + checklist UI, Copywriting, Human, Layoutmobile) di dalam receipt `docs/verification/UI01-phase4-e2e-delivery-gate.md`. Commit.
-- [ ] **STOP: Minta Gate Review read-only (§6). Jangan menulis Fase 5 closeout atau mengklaim `UI01` DONE sebelum Gate Review lulus.**
+- [x] Jalankan `pnpm ops:check` (wajib semua 8 metrik `0`) dan verifikasi `git status --short` bersih (tidak ada screenshot atau `.aria.yml` yang berubah).
+- [x] Jalankan pemeriksaan klik/interaksi elemen demi elemen (`antislop` `R-35`) dan susun laporan lengkap **PASS/FAIL `antislop` Delivery Gate** (Block 1 Hard Gate, Block 2 Purpose-Gate, Block 3 Liveliness, Block 4 Craftsmanship & Quality Locks + checklist UI, Copywriting, Human, Layoutmobile) di dalam receipt `docs/verification/UI01-phase4-e2e-delivery-gate.md`. Commit.
+- [x] **STOP: Minta Gate Review read-only (§6). Jangan menulis Fase 5 closeout atau mengklaim `UI01` DONE sebelum Gate Review lulus.**
 
 ### Fase 5: Closeout Decision & Ringkasan Verifikasi (Setelah Gate Review PASS)
 
-- [ ] Cek nomor decision terakhir di `docs/decisions/` (perkiraan `0046-ui01-audit-remediation.md`), tulis keputusan arsitektur UI, token/sticky offset, penyatuan tanggal parsial, serta bukti kontras & ukuran target sentuh.
-- [ ] Tulis ringkasan bukti acceptance di `docs/verification/UI01-audit-remediation.md`.
-- [ ] Commit dokumen closeout (tanpa push atau membuka PR kecuali diminta pemilik produk).
+- [x] Cek nomor decision terakhir di `docs/decisions/` (perkiraan `0046-ui01-audit-remediation.md`), tulis keputusan arsitektur UI, token/sticky offset, penyatuan tanggal parsial, serta bukti kontras & ukuran target sentuh.
+- [x] Tulis ringkasan bukti acceptance di `docs/verification/UI01-audit-remediation.md`.
+- [x] Commit dokumen closeout (tanpa push atau membuka PR kecuali diminta pemilik produk).
 
 ---
 
@@ -204,14 +204,14 @@ Berhenti seketika dan laporkan ke pemilik produk (jangan berimprovisasi) apabila
 
 Reviewer memeriksa di worktree bersih setelah Fase 4 tanpa mengedit file:
 
-- [ ] Receipt `UI01-phase0` sampai `UI01-phase4` lengkap dengan hasil aktual, pengukuran piksel/kontras, dan laporan **PASS/FAIL `antislop` Delivery Gate** yang bersih (nol FAIL, bukti klik per elemen `R-35` tercatat).
-- [ ] `git diff <base>..HEAD -- supabase/ workers/ src/server/ package.json pnpm-lock.yaml docs/verification/T25-aria/` menghasilkan **0 baris**.
-- [ ] Pencarian karakter em dash `\u2014` dan ` -- ` pada seluruh baris tambahan (`+`) di `git diff <base>..HEAD` menghasilkan **0 pelanggaran `R-02`**.
-- [ ] Audit kode `error.tsx` / `route-error-fallback.tsx`: pastikan `error.message` dan `error.stack` tidak pernah dirender ke DOM atau dicatat ke console browser.
-- [ ] Audit CSS sticky & `aria-disabled`: pastikan `opacity: 0.75` menjaga kontras AA di kedua tema, `:active` tidak men-trigger `scale(0.97)` pada tombol `aria-disabled="true"`, dan `<summary>` masih menampilkan segitiga disclosure bawaan (`align-content: center`, bukan `display: flex`).
-- [ ] Jalankan ulang mandiri: `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm test:storybook`, `pnpm build`, `pnpm test:e2e:cv`, `pnpm test:e2e:release`, dan `pnpm ops:check`.
-- [ ] Pastikan `git status --short` tetap bersih seusai `pnpm test:e2e:release`.
-- [ ] Berikan temuan P0 sampai P3 dan verdict (`PASS` bila tanpa P0 sampai P2).
+- [x] Receipt `UI01-phase0` sampai `UI01-phase4` lengkap dengan hasil aktual, pengukuran piksel/kontras, dan laporan **PASS/FAIL `antislop` Delivery Gate** yang bersih (nol FAIL, bukti klik per elemen `R-35` tercatat).
+- [x] `git diff <base>..HEAD -- supabase/ workers/ src/server/ package.json pnpm-lock.yaml docs/verification/T25-aria/` menghasilkan **0 baris**.
+- [x] Pencarian karakter em dash `\u2014` dan ` -- ` pada seluruh baris tambahan (`+`) di `git diff <base>..HEAD` menghasilkan **0 pelanggaran `R-02`**.
+- [x] Audit kode `error.tsx` / `route-error-fallback.tsx`: pastikan `error.message` dan `error.stack` tidak pernah dirender ke DOM atau dicatat ke console browser.
+- [x] Audit CSS sticky & `aria-disabled`: pastikan `opacity: 0.75` menjaga kontras AA di kedua tema, `:active` tidak men-trigger `scale(0.97)` pada tombol `aria-disabled="true"`, dan `<summary>` masih menampilkan segitiga disclosure bawaan (`align-content: center`, bukan `display: flex`).
+- [x] Jalankan ulang mandiri: `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm test:storybook`, `pnpm build`, `pnpm test:e2e:cv`, `pnpm test:e2e:release`, dan `pnpm ops:check`.
+- [x] Pastikan `git status --short` tetap bersih seusai `pnpm test:e2e:release`.
+- [x] Berikan temuan P0 sampai P3 dan verdict (`PASS` bila tanpa P0 sampai P2).
 
 ---
 

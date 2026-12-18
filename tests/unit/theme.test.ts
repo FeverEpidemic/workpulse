@@ -166,3 +166,72 @@ describe("T30 motion contract", () => {
     }
   });
 });
+
+function blendHex(fgToken: string, fgValue: string, bgToken: string, bgValue: string, alpha: number): string {
+  const fg = channels(fgToken, fgValue);
+  const bg = channels(bgToken, bgValue);
+  const mix = fg.map((channel, index) => Math.round(channel * alpha + bg[index]! * (1 - alpha)));
+  return `#${mix.map((channel) => channel.toString(16).padStart(2, "0")).join("")}`;
+}
+
+describe("UI01 CSS layout, sticky offsets, touch targets, and aria-disabled primitives", () => {
+  const css = globalsCss.replaceAll("\r\n", "\n");
+
+  it("keeps aria-disabled secondary buttons at opacity 0.75 and neutral ui-message above WCAG AA in light and dark", () => {
+    for (const theme of ["light", "dark"] as const) {
+      const neutralRatio = contrastRatio(
+        "--color-text-primary",
+        themes[theme]["--color-text-primary"]!,
+        "--color-bg-subtle",
+        themes[theme]["--color-bg-subtle"]!,
+      );
+      expect(neutralRatio, `${theme} neutral .ui-message contrast`).toBeGreaterThanOrEqual(4.5);
+
+      const blendedText = blendHex(
+        "--color-text-primary",
+        themes[theme]["--color-text-primary"]!,
+        "--color-bg-surface",
+        themes[theme]["--color-bg-surface"]!,
+        0.75,
+      );
+      const blendedBg = blendHex(
+        "--color-action-secondary",
+        themes[theme]["--color-action-secondary"]!,
+        "--color-bg-surface",
+        themes[theme]["--color-bg-surface"]!,
+        0.75,
+      );
+      const disabledRatio = contrastRatio("blended-fg", blendedText, "blended-bg", blendedBg);
+      expect(disabledRatio, `${theme} .button-secondary[aria-disabled="true"] contrast`).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it("defines workspace sticky offsets, scroll margins, project form ergonomics, filters, and 44px touch rules", () => {
+    expect(css).toContain("--workspace-sticky-offset: 72px;");
+    expect(css).toContain("--workspace-sticky-offset: 52px;");
+    expect(css).toContain('.workspace-layout:has(.workspace-mobile-header[data-hidden="true"]:not(:focus-within))');
+    expect(css).toContain("top: calc(var(--workspace-sticky-offset, 0px) + var(--space-2));");
+    expect(css).toContain("scroll-margin-top: calc(var(--workspace-sticky-offset, 72px) + 5.5rem);");
+    expect(css).toContain("scroll-margin-top: calc(var(--workspace-sticky-offset, 72px) + var(--space-6));");
+    expect(css).toContain(".project-achievement-row {\n  display: grid;\n  min-width: 0;\n  grid-template-columns: minmax(0, 1fr) auto;");
+    expect(css).not.toContain(".workspace-quick-log-form");
+    expect(css).not.toContain(".dashboard-loading-columns");
+    expect(css).not.toContain(".import-date-grid");
+    expect(css).toContain('.button-secondary[aria-disabled="true"]');
+    expect(css).toContain('.button-secondary:active:not(:disabled):not([aria-disabled="true"])');
+    expect(css).toContain("@media (min-width: 640px) {\n  .project-form-grid {\n    grid-template-columns: repeat(2, minmax(0, 1fr));\n  }\n}");
+    expect(css).toContain(".ui-dialog.project-edit-dialog {\n  width: min(100% - 32px, 720px);\n}");
+    expect(css).toContain(".workspace-filter-form.workspace-filter-form--single {\n  grid-template-columns: minmax(0, 22rem) auto;");
+    expect(css).toContain(".dashboard-row:not(:has(> time)) {\n  grid-template-columns: minmax(0, 1fr);\n}");
+    expect(css).toContain(".dashboard-row:hover span,");
+    expect(css).not.toContain(".dashboard-row:hover .dashboard-row span");
+    expect(css).toContain(".skill-tag-remove {\n  display: inline-flex;\n  min-width: var(--touch-target-min);\n  min-height: var(--touch-target-min);");
+    expect(css).toContain(".import-excerpt summary {\n  cursor: pointer;\n  min-height: var(--touch-target-min);\n  align-content: center;");
+    expect(css).toContain(".cv-pool summary {\n  cursor: pointer;\n  min-height: var(--touch-target-min);\n  align-content: center;");
+    expect(css).not.toMatch(/\.cv-pool summary\s*\{[^}]*display:\s*flex/);
+    expect(css).not.toMatch(/\.import-excerpt summary\s*\{[^}]*display:\s*flex/);
+    expect(css).toContain(".import-radio,\n.import-checkbox {\n  display: inline-flex;\n  align-items: center;\n  gap: var(--space-2);\n  min-height: var(--touch-target-min);");
+    expect(css).toContain(".auth-inline-button {\n  display: inline-flex;\n  min-height: var(--touch-target-min);");
+    expect(css).toContain(".landing-text-link {\n  box-sizing: border-box;\n  min-height: calc(var(--touch-target-min) + 2px);");
+  });
+});

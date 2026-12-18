@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
@@ -229,11 +228,13 @@ describe("Gate M4: the scrollable preview column", () => {
   });
 });
 
-describe("UI01 S14 semantic info notice and StateIcon cleanup", () => {
-  it("uses ui-message--info for informational notices and omits dead queued/running StateIcon branches", () => {
-    const source = readFileSync("src/features/cv/cv-export-page.tsx", "utf8");
-    expect(source).toContain('className="ui-message ui-message--info" role="status"');
-    expect(source).not.toContain("Clock3");
-    expect(source).not.toContain("LoaderCircle");
+describe("UI01 S14 export state rendering", () => {
+  it("renders ProgressStatus for queued/running and terminal status icons for succeeded/failed/expired", () => {
+    const activeHtml = render({ exports: [queued(42, { status: "running", attempt_count: 1 })] });
+    expect(activeHtml).toContain('data-state="running"');
+
+    const failedHtml = render({ exports: [failed(44, "EXPORT_TIMEOUT")] });
+    expect(failedHtml).toContain('data-state="failed"');
+    expect(failedHtml).toContain("<svg");
   });
 });

@@ -1,8 +1,24 @@
-import { readFileSync } from "node:fs";
-import path from "node:path";
+import { PassThrough } from "node:stream";
+import { renderToPipeableStream, renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it, vi } from "vitest";
 
-import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+vi.mock("@/server/auth/workspace-page", () => ({
+  requireCompletedWorkspace: vi.fn(async () => ({
+    locale: "en" as const,
+    user: { id: "00000000-0000-4000-8000-000000000001" },
+    context: { client: {} },
+  })),
+}));
+vi.mock("@/features/achievement/achievement-service", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/features/achievement/achievement-service")>();
+  return {
+    ...actual,
+    createAchievementService: vi.fn(() => ({
+      listAchievements: vi.fn(async () => ({ items: [], nextCursor: null })),
+      listContextOptions: vi.fn(async () => ({ projects: [{ id: "00000000-0000-4000-8000-000000000010", title: "Migration" }], experiences: [] })),
+    })),
+  };
+});
 
 import { decodeAchievementCursor, encodeAchievementCursor } from "@/domain/achievement/achievement-cursor";
 import { buildFactualCvBullet } from "@/domain/achievement/cv-bullet";
@@ -188,24 +204,22 @@ describe("UI01 MetricsEditor tokens", () => {
     expect(html).toContain('<span class="ui-badge skill-tag-chip">Go<button type="button" class="skill-tag-remove" aria-label="Remove Go">×</button></span>');
   });
 
-  it("enforces Fase 3 layout filters, dashboard hover, and 44px disclosure/touch CSS rules", () => {
-    const css = readFileSync(path.join(process.cwd(), "src/app/globals.css"), "utf8").replaceAll("\r\n", "\n");
-    const achievementsPage = readFileSync(
-      path.join(process.cwd(), "src/app/(workspace)/achievements/page.tsx"),
-      "utf8",
-    );
-    expect(achievementsPage).toContain('className="workspace-filter-form workspace-filter-form--single"');
-    expect(css).toContain(".workspace-filter-form.workspace-filter-form--single {\n  grid-template-columns: minmax(0, 22rem) auto;");
-    expect(css).toContain(".dashboard-row:not(:has(> time)) {\n  grid-template-columns: minmax(0, 1fr);\n}");
-    expect(css).toContain(".dashboard-row:hover span,");
-    expect(css).not.toContain(".dashboard-row:hover .dashboard-row span");
-    expect(css).toContain(".skill-tag-remove {\n  display: inline-flex;\n  min-width: var(--touch-target-min);\n  min-height: var(--touch-target-min);");
-    expect(css).toContain(".import-excerpt summary {\n  cursor: pointer;\n  min-height: var(--touch-target-min);\n  align-content: center;");
-    expect(css).toContain(".cv-pool summary {\n  cursor: pointer;\n  min-height: var(--touch-target-min);\n  align-content: center;");
-    expect(css).not.toMatch(/\.cv-pool summary\s*\{[^}]*display:\s*flex/);
-    expect(css).not.toMatch(/\.import-excerpt summary\s*\{[^}]*display:\s*flex/);
-    expect(css).toContain(".import-radio,\n.import-checkbox {\n  display: inline-flex;\n  align-items: center;\n  gap: var(--space-2);\n  min-height: var(--touch-target-min);");
-    expect(css).toContain(".auth-inline-button {\n  display: inline-flex;\n  min-height: var(--touch-target-min);");
-    expect(css).toContain(".landing-text-link {\n  box-sizing: border-box;\n  min-height: calc(var(--touch-target-min) + 2px);");
+  it("renders AchievementsPage filter form with workspace-filter-form--single", async () => {
+    const { default: AchievementsPage } = await import("@/app/(workspace)/achievements/page");
+    const element = await AchievementsPage({ searchParams: Promise.resolve({}) });
+    const html = await new Promise<string>((resolve, reject) => {
+      const chunks: Buffer[] = [];
+      const out = new PassThrough();
+      out.on("data", (chunk: Buffer) => chunks.push(Buffer.from(chunk)));
+      out.on("end", () => resolve(Buffer.concat(chunks).toString("utf8")));
+      out.on("error", reject);
+      const { pipe } = renderToPipeableStream(element, {
+        onAllReady() {
+          pipe(out);
+        },
+        onError: reject,
+      });
+    });
+    expect(html).toContain('class="workspace-filter-form workspace-filter-form--single"');
   });
 });

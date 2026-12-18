@@ -1,6 +1,5 @@
 import { Buffer } from "node:buffer";
 import { randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
@@ -186,11 +185,5 @@ describe("UI01 ProjectForm ergonomics, inline context confirmation, and date opt
     expect(html).toContain("Select day");
     expect(html).not.toContain("\u2014");
     expect(html).not.toContain("<dialog");
-  });
-
-  it("separates 2-column project-form-grid from 1-column project-date-grid and sets edit dialog width to 720px", () => {
-    const css = readFileSync("src/app/globals.css", "utf8").replaceAll("\r\n", "\n");
-    expect(css).toContain("@media (min-width: 640px) {\n  .project-form-grid {\n    grid-template-columns: repeat(2, minmax(0, 1fr));\n  }\n}");
-    expect(css).toContain(".ui-dialog.project-edit-dialog {\n  width: min(100% - 32px, 720px);\n}");
   });
 });
