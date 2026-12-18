@@ -350,12 +350,13 @@ describe("T27 mobile navigation copy", () => {
 });
 
 describe("UI01 partial-date select placeholders", () => {
+  const DOUBLE_HYPHEN = " -" + "- ";
   it.each(["en", "id"] as const)("provides non-empty localized month/day placeholders without em dashes in %s", (locale) => {
     for (const key of UI01_DATE_PLACEHOLDER_KEYS) {
       const text = t(locale, key);
       expect(text.trim().length).toBeGreaterThan(0);
       expect(text).not.toContain("\u2014");
-      expect(text).not.toContain(" -- ");
+      expect(text).not.toContain(DOUBLE_HYPHEN);
     }
   });
 });

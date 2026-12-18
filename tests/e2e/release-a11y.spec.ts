@@ -375,3 +375,62 @@ test("the layout checks report a page that scrolls sideways and a document with 
     expect.arrayContaining(["button-name", "image-alt"]),
   );
 });
+
+test("UI01 D3 touch targets are at least 44 px across sign-in, landing, skills, CV pools and S03 import review at 360 px", async ({ browser }, testInfo) => {
+  const baseURL = String(testInfo.project.use.baseURL);
+  const anonContext = await contextFor(browser, "anon", VIEWPORTS[0], "light", baseURL);
+  const anonPage = await anonContext.newPage();
+  try {
+    await anonPage.goto("/sign-in");
+    for (const label of ["Forgot password?", "Create account"]) {
+      const box = (await anonPage.getByRole("button", { name: label }).boundingBox())!;
+      expect(box.height, `/sign-in ${label} height`).toBeGreaterThanOrEqual(44);
+    }
+
+    await anonPage.goto("/");
+    const landingLinks = anonPage.locator(".landing-text-link");
+    const linkCount = await landingLinks.count();
+    expect(linkCount).toBeGreaterThanOrEqual(2);
+    for (let index = 0; index < linkCount; index += 1) {
+      const link = landingLinks.nth(index);
+      await link.scrollIntoViewIfNeeded();
+      const box = (await link.boundingBox())!;
+      expect(box.height, `landing text link #${index} height`).toBeGreaterThanOrEqual(44);
+    }
+  } finally {
+    await anonContext.close();
+  }
+
+  const richContext = await contextFor(browser, "rich", VIEWPORTS[0], "light", baseURL);
+  const richPage = await richContext.newPage();
+  try {
+    await richPage.goto(`/achievements/${world.career.achievementId}`);
+    const removeSkill = richPage.getByRole("button", { name: "Remove SQL" });
+    await expect(removeSkill).toBeVisible();
+    const skillBox = (await removeSkill.boundingBox())!;
+    expect(skillBox.width, "SkillTags remove width").toBeGreaterThanOrEqual(44);
+    expect(skillBox.height, "SkillTags remove height").toBeGreaterThanOrEqual(44);
+
+    await richPage.goto("/cv");
+    await richPage.waitForLoadState("networkidle");
+    const cvSummaries = richPage.locator(".cv-pool summary");
+    const cvSummaryCount = await cvSummaries.count();
+    expect(cvSummaryCount).toBeGreaterThan(0);
+    for (let index = 0; index < cvSummaryCount; index += 1) {
+      const box = (await cvSummaries.nth(index).boundingBox())!;
+      expect(box.height, `.cv-pool summary #${index} height`).toBeGreaterThanOrEqual(44);
+    }
+
+    await richPage.goto(`/imports/${world.batchId}/review`);
+    await richPage.waitForLoadState("networkidle");
+    const radios = richPage.locator(".import-radio");
+    const radioCount = await radios.count();
+    expect(radioCount).toBeGreaterThan(0);
+    for (let index = 0; index < radioCount; index += 1) {
+      const box = (await radios.nth(index).boundingBox())!;
+      expect(box.height, `.import-radio #${index} height`).toBeGreaterThanOrEqual(44);
+    }
+  } finally {
+    await richContext.close();
+  }
+});

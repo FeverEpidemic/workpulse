@@ -26,6 +26,7 @@ function findButton(node: ReactNode): ReactElement<{ onClick?: () => void; child
 
 describe("UI01 D5 RouteErrorFallback and route error boundaries", () => {
   const SECRET = "postgres://secret-user:secret-pass@db.internal:5432/workpulse";
+  const DOUBLE_HYPHEN = " -" + "- ";
 
   it("hides error.message and error.stack while showing validated digest as correlationId", () => {
     const err = Object.assign(new Error(SECRET), {
@@ -43,7 +44,7 @@ describe("UI01 D5 RouteErrorFallback and route error boundaries", () => {
     expect(html).not.toContain(SECRET);
     expect(html).not.toContain("secretInternalFrame");
     expect(html).not.toContain("\u2014");
-    expect(html).not.toContain(" -- ");
+    expect(html).not.toContain(DOUBLE_HYPHEN);
   });
 
   it.each([
@@ -76,7 +77,7 @@ describe("UI01 D5 RouteErrorFallback and route error boundaries", () => {
     expect(idHtml).toContain(t("id", "common.retry"));
     expect(idHtml).toContain('href="/"');
     expect(idHtml).not.toContain("\u2014");
-    expect(idHtml).not.toContain(" -- ");
+    expect(idHtml).not.toContain(DOUBLE_HYPHEN);
   });
 
   it("renders WorkspaceError inside the shell without a nested main landmark and links to /dashboard", () => {

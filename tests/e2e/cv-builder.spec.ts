@@ -725,3 +725,51 @@ test("a parent that came in with its achievement is not ticked again when it is 
   await expect(addButton(page, "projects")).toHaveAttribute("aria-disabled", "true");
   await expect(addButton(page, "projects")).toHaveText("Add to CV");
 });
+
+test("UI01 sticky save bar clears headers across scroll directions and dirty preview stays inert at opacity 0.75", async ({ page }) => {
+  const user = await createUser();
+  await createEducation(user);
+  const projectId = await createProject(user, "Proyek Sticky Geometry");
+  for (let index = 1; index <= 6; index += 1) {
+    await createAchievement(user, `Capaian Sticky ${index}`, index <= 2 ? projectId : null);
+  }
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await signIn(page, user);
+  await add(page, "S1 · Informatika · Universitas Contoh");
+  await add(page, "Capaian Sticky 1");
+  await add(page, "Capaian Sticky 3");
+  await add(page, "Capaian Sticky 4");
+  await add(page, "Capaian Sticky 5");
+
+  await page.locator("#cv-summary").fill("Ringkasan draf kotor untuk uji UI01");
+  const exportControl = page.getByTestId("cv-preview-export-link");
+  await expect(exportControl).toHaveAttribute("aria-disabled", "true");
+  const opacity = await exportControl.evaluate((el) => getComputedStyle(el).opacity);
+  expect(opacity).toBe("0.75");
+
+  const box = (await exportControl.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  const activeTransform = await exportControl.evaluate((el) => getComputedStyle(el).transform);
+  await page.mouse.up();
+  expect(activeTransform).toBe("none");
+  await expect(page).toHaveURL(/\/cv$/);
+
+  await page.evaluate(() => window.scrollTo(0, 420));
+  await page.waitForTimeout(150);
+  const topbarBox = (await page.locator(".workspace-topbar").boundingBox())!;
+  const desktopSaveBar = (await page.locator(".cv-save-bar").boundingBox())!;
+  expect(desktopSaveBar.y).toBeGreaterThanOrEqual(topbarBox.y + topbarBox.height - 1);
+
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.evaluate(() => window.scrollTo(0, 700));
+  await expect(page.locator(".workspace-mobile-header")).toHaveAttribute("data-hidden", "true");
+  await page.evaluate(() => window.scrollBy(0, -180));
+  await expect(page.locator(".workspace-mobile-header")).toHaveAttribute("data-hidden", "false");
+  await expect.poll(async () => {
+    const mobileHeader = (await page.locator(".workspace-mobile-header").boundingBox())!;
+    const mobileSaveBar = (await page.locator(".cv-save-bar").boundingBox())!;
+    return mobileSaveBar.y - (mobileHeader.y + mobileHeader.height);
+  }).toBeGreaterThanOrEqual(-1);
+});
