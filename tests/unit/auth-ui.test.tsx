@@ -90,8 +90,10 @@ describe("T32 sign-in initial mode", () => {
     expect(html).toMatch(/Dengan membuat akun, kamu setuju dengan <a[^>]*href="\/terms"[^>]*>Syarat Layanan<\/a> dan <a[^>]*href="\/privacy"[^>]*>Kebijakan Privasi<\/a>\./);
   });
 
-  it("does not show the note on the sign-in form", () => {
-    expect(renderSignIn()).not.toContain('href="/terms"');
+  it("shows a themed warning notice without hardcoded amber classes when auth is not configured", () => {
+    const html = renderToStaticMarkup(<SignInClient locale="en" returnTo="/dashboard" configured={false} />);
+    expect(html).toContain("ui-message ui-message--warning");
+    expect(html).not.toContain("bg-amber-50");
   });
 });
 

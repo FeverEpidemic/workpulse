@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
@@ -225,5 +226,14 @@ describe("Gate M4: the scrollable preview column", () => {
     expect(column).toContain('role="region"');
     expect(column).toContain('aria-label="Preview"');
     expect(column).toContain('tabindex="0"');
+  });
+});
+
+describe("UI01 S14 semantic info notice and StateIcon cleanup", () => {
+  it("uses ui-message--info for informational notices and omits dead queued/running StateIcon branches", () => {
+    const source = readFileSync("src/features/cv/cv-export-page.tsx", "utf8");
+    expect(source).toContain('className="ui-message ui-message--info" role="status"');
+    expect(source).not.toContain("Clock3");
+    expect(source).not.toContain("LoaderCircle");
   });
 });

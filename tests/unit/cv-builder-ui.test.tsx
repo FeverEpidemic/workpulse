@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
@@ -11,7 +12,7 @@ import { buildCvPreviewModel } from "@/domain/cv/preview";
 import type { EducationRow, ExperienceRow } from "@/domain/database-types";
 import { CvBuilder } from "@/features/cv/cv-builder";
 import { CvConflictPanel, CvProfileEditor, CvRemoveDialog } from "@/features/cv/cv-panels";
-import { CvPreview } from "@/features/cv/cv-preview";
+import { CvExportLink, CvPreview } from "@/features/cv/cv-preview";
 import { CvReviewPanel, CvReviewSummary } from "@/features/cv/cv-review";
 import { EMPTY_POOL, resolveHighlight, toPoolOptions, type PoolBySection } from "@/features/cv/cv-view";
 import { FoundationEditors } from "@/features/profile/foundation-editors";
@@ -428,5 +429,34 @@ describe("profile record deep links", () => {
     const html = renderProfile("d4c19443-e40f-468c-824c-a51e2f7990ba");
     expect(html).not.toMatch(new RegExp(`<details[^>]*id="experience-${EXPERIENCE_ID}"[^>]*open`));
     expect(html).not.toMatch(new RegExp(`<details[^>]*id="education-${EDUCATION_ID}"[^>]*open`));
+  });
+});
+
+describe("UI01 S13 sticky offsets, semantic notices, and aria-disabled button primitives", () => {
+  it("applies semantic ui-message modifiers to builder info and dropped notices", () => {
+    const source = readFileSync("src/features/cv/cv-builder.tsx", "utf8");
+    expect(source).toContain('className="ui-message ui-message--info" role="status" data-testid="cv-info-notice"');
+    expect(source).toContain('className="ui-message ui-message--warning space-y-2" role="status" data-testid="cv-dropped-notice"');
+  });
+
+  it("keeps CvExportLink focusable with aria-disabled and primitive styling when dirty", () => {
+    const html = renderToStaticMarkup(<CvExportLink locale="en" disabled reasonKey="cv.builder.previewAndExportDisabled" />);
+    expect(html).toContain('class="button-secondary"');
+    expect(html).toContain('aria-disabled="true"');
+    expect(html).not.toMatch(/\sdisabled(=|\s|>)/);
+    expect(html).toContain("Save your changes first.");
+  });
+
+  it("defines sticky offsets, scroll margins, neutral ui-message tokens, and aria-disabled primitive rules in globals.css", () => {
+    const css = readFileSync("src/app/globals.css", "utf8");
+    expect(css).toContain("--workspace-sticky-offset: 72px;");
+    expect(css).toContain("--workspace-sticky-offset: 52px;");
+    expect(css).toContain('.workspace-layout:has(.workspace-mobile-header[data-hidden="true"]:not(:focus-within))');
+    expect(css).toContain("top: calc(var(--workspace-sticky-offset, 0px) + var(--space-2));");
+    expect(css).toContain("scroll-margin-top: calc(var(--workspace-sticky-offset, 72px) + 5.5rem);");
+    expect(css).toContain(".project-achievement-row");
+    expect(css).not.toContain(".workspace-quick-log-form");
+    expect(css).toContain(".button-secondary[aria-disabled=\"true\"]");
+    expect(css).toContain(".button-secondary:active:not(:disabled):not([aria-disabled=\"true\"])");
   });
 });

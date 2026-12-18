@@ -11,6 +11,7 @@ import {
   readAchievementQuery,
 } from "@/domain/routes/achievement-filters";
 import { AchievementSourceCard } from "@/features/achievement/achievement-source-card";
+import { MetricsEditor } from "@/features/achievement/metrics-editor";
 import { t } from "@/i18n/messages";
 
 describe("factual CV bullet", () => {
@@ -162,5 +163,16 @@ describe("T16 S08 achievement provenance", () => {
 
   it("renders nothing for a manual achievement without a source", () => {
     expect(render("en", { origin: "manual", source_excerpt: null, source_activity_revision: null }, null)).toBe("");
+  });
+});
+
+describe("UI01 MetricsEditor tokens", () => {
+  it("uses defined border-default and subtle background tokens", () => {
+    const html = renderToStaticMarkup(
+      <MetricsEditor locale="en" initialValue={[{ label: "Hours saved", value: 4, unit: "hours" }]} />,
+    );
+    expect(html).toContain("border-[var(--color-border-default)]");
+    expect(html).toContain("bg-[var(--color-bg-subtle)]");
+    expect(html).not.toContain("border-[var(--color-border)]");
   });
 });

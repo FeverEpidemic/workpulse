@@ -1,6 +1,6 @@
 "use client";
 
-import { CircleAlert, CircleCheck, Clock3, LoaderCircle } from "lucide-react";
+import { CircleAlert, CircleCheck } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { startTransition, useCallback, useEffect, useId, useRef, useState, useSyncExternalStore, type RefObject } from "react";
@@ -59,14 +59,9 @@ const BADGE: Record<ExportViewState, BadgeVariant> = {
   queued: "neutral", running: "neutral", succeeded: "success", failed: "danger", expired: "warning",
 };
 
-function StateIcon({ state }: { state: ExportViewState }) {
+function StateIcon({ state }: { state: Exclude<ExportViewState, "queued" | "running"> }) {
   const common = { size: 16, "aria-hidden": true } as const;
-  switch (state) {
-    case "queued": return <Clock3 {...common} />;
-    case "running": return <LoaderCircle {...common} />;
-    case "succeeded": return <CircleCheck {...common} />;
-    default: return <CircleAlert {...common} />;
-  }
+  return state === "succeeded" ? <CircleCheck {...common} /> : <CircleAlert {...common} />;
 }
 
 function subscribeVisibility(callback: () => void) {
@@ -380,7 +375,7 @@ export function CvExportPage(props: CvExportPageProps) {
           {notice ? (
             <div ref={noticeRef} tabIndex={-1} className="cv-export-notice" data-testid="cv-export-notice" data-kind={notice.kind}>
               {notice.kind === "info" ? (
-                <p className="ui-message" role="status">{t(locale, notice.messageKey)}</p>
+                <p className="ui-message ui-message--info" role="status">{t(locale, notice.messageKey)}</p>
               ) : (
                 <InlineError correlationId={notice.kind === "error" ? notice.correlationId : undefined}>
                   <p>{notice.kind === "stale" ? t(locale, "cv.exportPage.notice.stale") : t(locale, notice.messageKey)}</p>

@@ -78,7 +78,7 @@ export function SignInClient({
           <p className="mt-2 text-sm text-[var(--wp-muted)]">{t(locale, "auth.description")}</p>
         </div>
 
-        {!configured ? <p role="status" className="rounded-lg bg-amber-50 px-4 py-3 text-sm text-amber-950 dark:bg-amber-950/40 dark:text-amber-100">{t(locale, "auth.notConfigured")}</p> : null}
+        {!configured ? <p role="status" className="ui-message ui-message--warning">{t(locale, "auth.notConfigured")}</p> : null}
         {notice ? <p role="status" className="rounded-lg bg-[var(--wp-subtle)] px-4 py-3 text-sm">{t(locale, notice)}</p> : null}
 
         {googleEnabled && mode !== "recovery" ? (

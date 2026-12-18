@@ -546,9 +546,9 @@ export function CvBuilder({ locale, document: doc, items, pool, highlightId, fre
             </InlineError>
           </div>
         ) : null}
-        {infoNotice ? <p className="ui-message" role="status" data-testid="cv-info-notice">{infoNotice}</p> : null}
+        {infoNotice ? <p className="ui-message ui-message--info" role="status" data-testid="cv-info-notice">{infoNotice}</p> : null}
         {droppedCount > 0 ? (
-          <p className="ui-message space-y-2" role="status" data-testid="cv-dropped-notice">
+          <p className="ui-message ui-message--warning space-y-2" role="status" data-testid="cv-dropped-notice">
             {t(locale, "cv.notice.droppedWording", { count: droppedCount })}
           </p>
         ) : null}
