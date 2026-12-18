@@ -262,16 +262,16 @@ Tujuan fase ini adalah menyatukan runner terlebih dahulu dan membuktikan **semua
 
 ### Fase 5 — Regresi Penuh, Benchmark Akhir & Sinkronisasi Dokumentasi
 
-- [ ] Jalankan regresi lengkap dari awal sampai akhir dan ukur waktu dinding masing-masing:
+- [x] Jalankan regresi lengkap dari awal sampai akhir dan ukur waktu dinding masing-masing:
   - `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm test:storybook`, `pnpm ops:verify-docs`, `pnpm worker:check`, `pnpm build`
   - `pnpm db:lint`, `pnpm db:test`
   - `pnpm test:integration` dan `pnpm test:pdf`
   - `pnpm test:e2e:build` diikuti seluruh project E2E (`smoke`, `core`, `assisted`, `cv`, `account`, `release`) + `pnpm test:e2e:auth-google`
   - `pnpm test:perf` (dijalankan sendirian, output diarahkan ke `WORKPULSE_PERF_OUT` sementara agar tidak mengotori repo, pastikan semua p95 tetap jauh di bawah batas PRD)
   - `pnpm ops:check` (wajib exit `0`, semua hitungan `0`)
-- [ ] Verifikasi `git diff origin/main -- src/ workers/ supabase/ tests/pdf/ tests/perf/ tests/live/` tetap **kosong** (`0` perubahan).
-- [ ] Perbarui tabel *Quality gates* dan petunjuk menjalankan test di `README.md`, serta bagian *Verifikasi* di `AGENTS.md` dan `docs/AGENTS.md` (pastikan `AGENTS.md` dan `docs/AGENTS.md` identik byte-for-byte!). Jalankan ulang `pnpm ops:verify-docs` untuk memastikan tidak ada referensi script basi di runbook bila ada yang terkait.
-- [ ] Tulis receipt `docs/verification/TS01-phase5-full-regression.md` berisi tabel perbandingan kuantitatif lengkap **Baseline Fase 0 vs Hasil Akhir Fase 5** (file, baris, jumlah script, waktu `pnpm test`, waktu `integration`, waktu `e2e:release`, waktu total). Commit.
+- [x] Verifikasi `git diff origin/main -- src/ workers/ supabase/ tests/pdf/ tests/perf/ tests/live/` tetap **kosong** (`0` perubahan).
+- [x] Perbarui tabel *Quality gates* dan petunjuk menjalankan test di `README.md`, serta bagian *Verifikasi* di `AGENTS.md` dan `docs/AGENTS.md` (pastikan `AGENTS.md` dan `docs/AGENTS.md` identik byte-for-byte!). Jalankan ulang `pnpm ops:verify-docs` untuk memastikan tidak ada referensi script basi di runbook bila ada yang terkait.
+- [x] Tulis receipt `docs/verification/TS01-phase5-full-regression.md` berisi tabel perbandingan kuantitatif lengkap **Baseline Fase 0 vs Hasil Akhir Fase 5** (file, baris, jumlah script, waktu `pnpm test`, waktu `integration`, waktu `e2e:release`, waktu total). Commit.
 - [ ] **STOP: Minta Gate Review read-only (§9). Jangan menulis Fase 6 atau mengklaim `TS01` DONE sebelum Gate Review lulus.**
 
 ### Fase 6 — Draft Decision & Ringkasan Verifikasi (Setelah Gate Review PASS)

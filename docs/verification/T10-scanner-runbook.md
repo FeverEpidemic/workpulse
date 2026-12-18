@@ -36,7 +36,7 @@ Both load `.env.local`. The worker defaults to a five-second polling interval; c
 process supervisor while durable jobs retain retry/lease state in PostgreSQL.
 
 ```powershell
-node node_modules/vitest/vitest.mjs run --config vitest.integration.config.ts --configLoader native tests/integration/evidence-scanner-real.test.ts
+pnpm test:integration tests/integration/evidence.test.ts -t "ClamAV"
 ```
 
 The test uses clean bytes and the harmless standard EICAR antivirus-test signature in memory.
