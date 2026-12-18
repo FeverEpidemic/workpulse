@@ -977,6 +977,12 @@ a {
   gap: var(--space-4);
 }
 
+@media (min-width: 640px) {
+  .project-form-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 .project-date-grid {
   border-top: 1px solid var(--color-border-default);
   padding-top: var(--space-5);
@@ -1074,7 +1080,7 @@ a {
 
 /* The edit form keeps its two-column grid, so the dialog needs more room than the 480px default. */
 .ui-dialog.project-edit-dialog {
-  width: min(100% - 32px, 880px);
+  width: min(100% - 32px, 720px);
 }
 
 .project-edit-dialog .project-form {
@@ -1278,7 +1284,6 @@ a {
   }
 
   .project-list-row,
-  .project-form-grid,
   .project-date-grid,
   .achievement-list-row,
   .achievement-form-grid {
@@ -2700,18 +2705,6 @@ a.dashboard-stat-card:hover,
   min-width: 0;
   border: 0;
   padding: 0;
-}
-
-.import-date-grid {
-  display: grid;
-  gap: var(--space-2);
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-
-@media (min-width: 640px) {
-  .import-date-grid {
-    grid-template-columns: 1.4fr repeat(3, minmax(0, 1fr));
-  }
 }
 
 .import-confirm {

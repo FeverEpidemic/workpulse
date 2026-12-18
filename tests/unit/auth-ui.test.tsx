@@ -7,14 +7,32 @@ import { deletionReauthView } from "@/features/account/delete-account-state";
 import { SignInClient } from "@/features/auth/sign-in-client";
 import { OnboardingForm } from "@/features/profile/onboarding-form";
 import { actionFailure, IDLE_ACTION_STATE } from "@/server/action-result";
+import { t } from "@/i18n/messages";
 
-vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }), usePathname: () => "/settings/profile" }));
+const redirectMock = vi.hoisted(() => vi.fn((url: string) => { throw new Error(`NEXT_REDIRECT:${url}`); }));
+const cookiesMock = vi.hoisted(() => vi.fn(async () => ({ get: () => ({ value: "1" }) })));
+const recoveryProofMock = vi.hoisted(() => vi.fn(() => true));
+const contextMock = vi.hoisted(() => vi.fn(async () => ({
+  user: { id: "u1" },
+  profileUnavailable: false,
+  client: { auth: { getClaims: async () => ({ data: { claims: { amr: ["recovery"] } }, error: null }) } },
+})));
+
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }),
+  usePathname: () => "/settings/profile",
+  redirect: redirectMock,
+}));
+vi.mock("next/headers", () => ({ cookies: cookiesMock }));
+vi.mock("@/server/auth/context", () => ({ getRequestContext: contextMock, getRequestLocale: async () => "en" as const }));
+vi.mock("@/server/auth/recovery-session", () => ({ hasRecentRecoveryProof: recoveryProofMock }));
 vi.mock("@/server/auth/actions", () => ({
   signInAction: vi.fn(),
   signUpAction: vi.fn(),
   requestRecoveryAction: vi.fn(),
   signInWithGoogleAction: vi.fn(),
   startGoogleReauthAction: vi.fn(),
+  updatePasswordAction: vi.fn(),
 }));
 vi.mock("@/features/account/actions", () => ({ deleteAccountAction: vi.fn(), getAccountDeletionPreviewAction: vi.fn() }));
 vi.mock("@/features/profile/actions", () => ({ completeOnboardingAction: vi.fn() }));
@@ -183,5 +201,22 @@ describe("RV2 switched-account notice", () => {
     const html = renderToStaticMarkup(<DeleteAccountCard accountEmail={EMAIL} locale="en" />);
     expect(html.split("<dialog")[0]).not.toContain('role="status"');
     expect(html).not.toContain("Nothing was deleted.");
+  });
+});
+
+describe("UI01 C1 update-password page", () => {
+  it("renders the reset password form without false invalidRecovery text on a valid recovery session", async () => {
+    const { default: UpdatePasswordPage } = await import("@/app/update-password/page");
+    const element = await UpdatePasswordPage();
+    const html = renderToStaticMarkup(element);
+    expect(html).toContain(t("en", "auth.passwordResetTitle"));
+    expect(html).toContain('id="update-password-form"');
+    expect(html).not.toContain(t("en", "auth.invalidRecovery"));
+  });
+
+  it("still redirects invalid recovery sessions to /sign-in?notice=invalidRecovery", async () => {
+    recoveryProofMock.mockReturnValueOnce(false);
+    const { default: UpdatePasswordPage } = await import("@/app/update-password/page");
+    await expect(UpdatePasswordPage()).rejects.toThrow("NEXT_REDIRECT:/sign-in?notice=invalidRecovery");
   });
 });

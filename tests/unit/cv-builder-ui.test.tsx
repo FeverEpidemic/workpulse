@@ -429,6 +429,9 @@ describe("profile record deep links", () => {
     const html = renderProfile("d4c19443-e40f-468c-824c-a51e2f7990ba");
     expect(html).not.toMatch(new RegExp(`<details[^>]*id="experience-${EXPERIENCE_ID}"[^>]*open`));
     expect(html).not.toMatch(new RegExp(`<details[^>]*id="education-${EDUCATION_ID}"[^>]*open`));
+    expect(html).toContain("Select month");
+    expect(html).toContain("Select day");
+    expect(html).not.toContain("\u2014");
   });
 });
 

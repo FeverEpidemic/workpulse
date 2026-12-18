@@ -96,6 +96,10 @@ const MOTION_KEYS = [
   "common.loadingPage", "common.stillLoading", "common.reload", "progress.elapsed", "progress.slow",
 ] as const satisfies readonly MessageKey[];
 
+const UI01_DATE_PLACEHOLDER_KEYS = [
+  "profile.selectMonth", "profile.selectDay",
+] as const satisfies readonly MessageKey[];
+
 const T27_MOBILE_COPY: [MessageKey, string, string][] = [
   ["workspace.tabBar", "Main tabs", "Tab utama"],
   ["workspace.moreMenu", "More", "Menu lainnya"],
@@ -123,6 +127,7 @@ const ALL_CHECKED_KEYS: readonly MessageKey[] = [
   ...LANDING_KEYS,
   ...LEGAL_KEYS,
   ...MOTION_KEYS,
+  ...UI01_DATE_PLACEHOLDER_KEYS,
   ...T27_MOBILE_COPY.map(([key]) => key),
 ];
 
@@ -340,6 +345,17 @@ describe("T27 mobile navigation copy", () => {
   it("keeps the visible More label inside the button's accessible name", () => {
     for (const locale of ["en", "id"] as const) {
       expect(t(locale, "workspace.openMoreMenu").toLowerCase()).toContain(t(locale, "workspace.moreMenu").toLowerCase());
+    }
+  });
+});
+
+describe("UI01 partial-date select placeholders", () => {
+  it.each(["en", "id"] as const)("provides non-empty localized month/day placeholders without em dashes in %s", (locale) => {
+    for (const key of UI01_DATE_PLACEHOLDER_KEYS) {
+      const text = t(locale, key);
+      expect(text.trim().length).toBeGreaterThan(0);
+      expect(text).not.toContain("\u2014");
+      expect(text).not.toContain(" -- ");
     }
   });
 });

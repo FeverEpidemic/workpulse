@@ -400,6 +400,38 @@ describe("T17 & T26 S03 import review UI", () => {
       expect(html).toContain("Reload latest");
       expect(html).toContain("Changed elsewhere");
     });
+
+    it("aligns PartialDateEditor with shared partial-date selects, hides unused parts by precision, and omits em dashes", () => {
+      const renderDates = (extraPayload: Record<string, unknown>, locale: "en" | "id" = "en") => {
+        counter = 0;
+        const row = item("experience", 1, { ...experience, ...extraPayload });
+        const view = toImportReviewView(snapshot([row]));
+        const candidate = view.groups[0]!.candidates[0]!;
+        return renderToStaticMarkup(
+          <ImportReviewCandidate locale={locale} candidate={candidate} payload={row.payload} draft={undefined} status="idle" invalidFields={[]} handlers={handlers} titleText="Analis · PT Sentinel" />,
+        );
+      };
+
+      const yearOnly = renderDates({ start_date: "2021-06-15", start_precision: "year", end_date: null, end_precision: null });
+      expect(yearOnly).toContain('class="date-fields-grid"');
+      expect(yearOnly).toContain('aria-label="Start date: Year"');
+      expect(yearOnly).not.toContain('aria-label="Start date: Month"');
+      expect(yearOnly).not.toContain('aria-label="Start date: Day"');
+      expect(yearOnly).not.toContain('aria-label="End date: Year"');
+
+      const monthOnly = renderDates({ start_date: "2021-06-15", start_precision: "month", end_date: null, end_precision: null });
+      expect(monthOnly).toMatch(/<select[^>]*aria-label="Start date: Month"[^>]*>/);
+      expect(monthOnly).toContain("Select month");
+      expect(monthOnly).toContain("June");
+      expect(monthOnly).not.toContain('aria-label="Start date: Day"');
+
+      const dayFull = renderDates({ start_date: "2021-06-15", start_precision: "day", end_date: null, end_precision: null }, "id");
+      expect(dayFull).toContain("Pilih bulan");
+      expect(dayFull).toContain("Pilih tanggal");
+      expect(dayFull).toContain("Juni");
+      expect(dayFull).toContain('<option value="31">31</option>');
+      expect(dayFull).not.toContain("\u2014");
+    });
   });
 
   describe("T26 S03: candidates read without AI", () => {

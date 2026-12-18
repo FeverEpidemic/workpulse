@@ -28,7 +28,6 @@ export default async function UpdatePasswordPage() {
           <p className="mt-2 text-sm text-[var(--wp-muted)]">{t(locale, "auth.passwordResetDescription")}</p>
         </div>
         <UpdatePasswordForm locale={locale} />
-        <p className="text-xs text-[var(--wp-muted)]">{t(locale, "auth.invalidRecovery")}</p>
       </section>
     </main>
   );

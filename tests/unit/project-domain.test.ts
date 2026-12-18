@@ -1,10 +1,17 @@
 import { Buffer } from "node:buffer";
 import { randomUUID } from "node:crypto";
-import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it, vi } from "vitest";
+
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }) }));
+vi.mock("@/features/project/actions", () => ({ createProjectAction: vi.fn(), updateProjectAction: vi.fn() }));
 
 import { ProjectCursorError, decodeProjectCursor, encodeProjectCursor } from "@/domain/project/project-cursor";
 import { formatProjectDatePart, formatProjectDateRange, projectExperienceLabel, projectNeedsOutcome } from "@/domain/project/project-display";
 import { projectListHref, readProjectQuery } from "@/domain/routes/project-filters";
+import { ProjectForm } from "@/features/project/project-form";
 import { normalizeProjectInput } from "@/features/project/project-service";
 import { projectCreateSchema, projectUpdateSchema } from "@/features/project/schemas";
 
@@ -162,5 +169,28 @@ describe("Project field validation", () => {
       endPrecision: "month",
     });
     expect(result.success).toBe(false);
+  });
+});
+
+describe("UI01 ProjectForm ergonomics, inline context confirmation, and date options", () => {
+  it("renders localized Select month/day options without em dashes and without a nested dialog", () => {
+    const html = renderToStaticMarkup(
+      createElement(ProjectForm, {
+        locale: "en",
+        ownerId: "00000000-0000-4000-8000-000000000001",
+        experiences: [],
+        returnTo: "/projects",
+      }),
+    );
+    expect(html).toContain("Select month");
+    expect(html).toContain("Select day");
+    expect(html).not.toContain("\u2014");
+    expect(html).not.toContain("<dialog");
+  });
+
+  it("separates 2-column project-form-grid from 1-column project-date-grid and sets edit dialog width to 720px", () => {
+    const css = readFileSync("src/app/globals.css", "utf8").replaceAll("\r\n", "\n");
+    expect(css).toContain("@media (min-width: 640px) {\n  .project-form-grid {\n    grid-template-columns: repeat(2, minmax(0, 1fr));\n  }\n}");
+    expect(css).toContain(".ui-dialog.project-edit-dialog {\n  width: min(100% - 32px, 720px);\n}");
   });
 });
