@@ -225,11 +225,11 @@ Tujuan fase ini adalah menyatukan runner terlebih dahulu dan membuktikan **semua
 
 ### Fase 2 — Pembersihan Anti-Pattern & Konsolidasi Unit Suite (`158 → ~42 File`)
 
-- [ ] Buat `tests/unit/helpers/fake-supabase.ts` dan `tests/unit/i18n.test.ts` (mengimpor kamus langsung dari `src/i18n/messages.ts`, memverifikasi kesamaan penuh himpunan key `en` vs `id`, kesamaan token placeholder `{...}` di setiap key, serta aturan copy kritis yang dipindah dari 4 file i18n/copy lama).
-- [ ] Lakukan penggabungan dan pemangkasan file di `tests/unit/` **persis mengikuti tabel §3.1** kelompok demi kelompok (Auth & Account → Activity/Project/Achievement → Storage/Evidence/Parsers → Dashboard/Timeline/AI → Import → CV & Export → Forms/UI/Motion/Nav/Marketing/Theme/Ops), sambil menjalankan `pnpm test` di setiap kelompok agar tidak ada test yang tertinggal tanpa sengaja.
-- [ ] Pastikan `tests/unit/` kini berisi **≤ 45 file**, tidak ada lagi `floating-tab-bar-css.test.ts`, `landing-css.test.ts`, atau `mobile-navigation-i18n.test.ts`, dan satu-satunya penggunaan `readFileSync` yang tersisa di `tests/unit/` hanyalah `theme.test.ts` (`tokens.css` & `globals.css` kontras/durasi/anti-gradient) dan `ops.test.ts` (`package.json`).
-- [ ] Jalankan `pnpm lint`, `pnpm typecheck`, `pnpm test` (ukur durasi dalam milidetik/detik!), `pnpm test:storybook`, dan `pnpm ops:verify-docs`.
-- [ ] Tulis receipt `docs/verification/TS01-phase2-unit-consolidation.md` (catat jumlah file & `it()` sebelum vs sesudah beserta rincian setiap selisih), lalu commit.
+- [x] Buat `tests/unit/helpers/fake-supabase.ts` dan `tests/unit/i18n.test.ts` (mengimpor kamus langsung dari `src/i18n/messages.ts`, memverifikasi kesamaan penuh himpunan key `en` vs `id`, kesamaan token placeholder `{...}` di setiap key, serta aturan copy kritis yang dipindah dari 4 file i18n/copy lama).
+- [x] Lakukan penggabungan dan pemangkasan file di `tests/unit/` **persis mengikuti tabel §3.1** kelompok demi kelompok (Auth & Account → Activity/Project/Achievement → Storage/Evidence/Parsers → Dashboard/Timeline/AI → Import → CV & Export → Forms/UI/Motion/Nav/Marketing/Theme/Ops), sambil menjalankan `pnpm test` di setiap kelompok agar tidak ada test yang tertinggal tanpa sengaja.
+- [x] Pastikan `tests/unit/` kini berisi **≤ 45 file**, tidak ada lagi `floating-tab-bar-css.test.ts`, `landing-css.test.ts`, atau `mobile-navigation-i18n.test.ts`, dan satu-satunya penggunaan `readFileSync` yang tersisa di `tests/unit/` hanyalah `theme.test.ts` (`tokens.css` & `globals.css` kontras/durasi/anti-gradient) dan `ops.test.ts` (`package.json`).
+- [x] Jalankan `pnpm lint`, `pnpm typecheck`, `pnpm test` (ukur durasi dalam milidetik/detik!), `pnpm test:storybook`, dan `pnpm ops:verify-docs`.
+- [x] Tulis receipt `docs/verification/TS01-phase2-unit-consolidation.md` (catat jumlah file & `it()` sebelum vs sesudah beserta rincian setiap selisih), lalu commit.
 
 ### Fase 3 — Unifikasi Harness E2E, `storageState`, `page.clock` & Gating Screenshot (`36 → ~27 File`)
 

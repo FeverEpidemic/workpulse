@@ -8,34 +8,37 @@ vi.mock("@/features/cv/actions", () => ({
 
 import type { CvFreshnessRow } from "@/domain/cv/contracts";
 import { buildCvPreviewModel } from "@/domain/cv/preview";
+import type { EducationRow, ExperienceRow } from "@/domain/database-types";
 import { CvBuilder } from "@/features/cv/cv-builder";
 import { CvConflictPanel, CvProfileEditor, CvRemoveDialog } from "@/features/cv/cv-panels";
-import { CvReviewPanel, CvReviewSummary } from "@/features/cv/cv-review";
 import { CvPreview } from "@/features/cv/cv-preview";
+import { CvReviewPanel, CvReviewSummary } from "@/features/cv/cv-review";
 import { EMPTY_POOL, resolveHighlight, toPoolOptions, type PoolBySection } from "@/features/cv/cv-view";
-
+import { FoundationEditors } from "@/features/profile/foundation-editors";
 import { documentRow, graduateItems, uuid } from "./cv-fixtures";
 
-const pool = (over: Partial<PoolBySection> = {}): PoolBySection => ({
-  ...EMPTY_POOL,
-  education: [{ sourceType: "education", sourceId: uuid(201), label: "S1 · Informatika · Universitas Contoh", detail: null, selected: true }],
-  projects: [{ sourceType: "project", sourceId: uuid(101), label: "Skripsi Sistem Antrian", detail: null, selected: true }],
-  achievements: [
-    { sourceType: "achievement", sourceId: uuid(301), label: "Title 301", detail: "Bullet 301", selected: true },
-    { sourceType: "achievement", sourceId: uuid(302), label: "Title 302", detail: "Bullet 302", selected: true },
-    { sourceType: "achievement", sourceId: uuid(303), label: "Belum ditambahkan", detail: "Bullet 303", selected: false },
-  ],
-  skills: [{ sourceType: "skill", sourceId: uuid(401), label: "SQL", detail: null, selected: true }],
-  ...over,
-});
+describe("T19–T33 S13 CV builder UI", () => {
+  const pool = (over: Partial<PoolBySection> = {}): PoolBySection => ({
+    ...EMPTY_POOL,
+    education: [{ sourceType: "education", sourceId: uuid(201), label: "S1 · Informatika · Universitas Contoh", detail: null, selected: true }],
+    projects: [{ sourceType: "project", sourceId: uuid(101), label: "Skripsi Sistem Antrian", detail: null, selected: true }],
+    achievements: [
+      { sourceType: "achievement", sourceId: uuid(301), label: "Title 301", detail: "Bullet 301", selected: true },
+      { sourceType: "achievement", sourceId: uuid(302), label: "Title 302", detail: "Bullet 302", selected: true },
+      { sourceType: "achievement", sourceId: uuid(303), label: "Belum ditambahkan", detail: "Bullet 303", selected: false },
+    ],
+    skills: [{ sourceType: "skill", sourceId: uuid(401), label: "SQL", detail: null, selected: true }],
+    ...over,
+  });
 
-function render(props: Partial<React.ComponentProps<typeof CvBuilder>> = {}) {
-  return renderToStaticMarkup(
-    <CvBuilder locale="en" document={documentRow()} items={graduateItems()} pool={pool()} highlightId={null} {...props} />,
-  );
-}
+  function render(props: Partial<React.ComponentProps<typeof CvBuilder>> = {}) {
+    return renderToStaticMarkup(
+      <CvBuilder locale="en" document={documentRow()} items={graduateItems()} pool={pool()} highlightId={null} {...props} />,
+    );
+  }
 
-describe("T19 S13 CV builder", () => {
+  const tag = (html: string, pattern: RegExp) => html.match(pattern)?.[0] ?? "";
+
   it("shows an empty CV with an explanation, an available list per section and nothing added automatically", () => {
     const html = render({ items: [], pool: { ...EMPTY_POOL, skills: [{ sourceType: "skill", sourceId: uuid(401), label: "SQL", detail: null, selected: false }] } });
     expect(html).toContain("Your CV is empty");
@@ -57,19 +60,15 @@ describe("T19 S13 CV builder", () => {
     expect(html).not.toContain("Draf saja");
     expect(html).not.toContain("cv-add-");
     expect(html).not.toContain('aria-label="Add Belum ditambahkan to CV"');
-    // An added child achievement says where it is on the CV; a standalone one does not need to.
     expect(html.match(/data-testid="cv-pool-placement"/g)).toHaveLength(1);
     expect(html).toContain("On the CV under Skripsi Sistem Antrian");
   });
-
-  const tag = (html: string, pattern: RegExp) => html.match(pattern)?.[0] ?? "";
 
   it("gives every record not yet on the CV one checkbox named after the record, and no per-row Add button", () => {
     const html = render();
     const checkbox = tag(html, new RegExp(`<input[^>]*id="cv-pool-check-${uuid(303)}"[^>]*>`));
     expect(checkbox).toContain('type="checkbox"');
     expect(checkbox).not.toContain("checked");
-    // The name is the record alone: the Suggested badge and the detail never leak into it.
     expect(checkbox).toContain(`aria-labelledby="cv-pool-name-${uuid(303)}"`);
     expect(checkbox).toContain(`aria-describedby="cv-pool-detail-${uuid(303)}"`);
     expect(html).toContain(`<span id="cv-pool-name-${uuid(303)}">Belum ditambahkan</span>`);
@@ -102,7 +101,6 @@ describe("T19 S13 CV builder", () => {
     expect(buttons[0]).toContain('aria-describedby="cv-pool-hint-achievements"');
     expect(html).toContain('id="cv-pool-hint-achievements"');
     expect(html).toContain("Select at least one record.");
-    // Sections whose records are all on the CV, or that have none, have no button.
     expect(html).not.toContain("cv-pool-add-education");
     expect(html).not.toContain("cv-pool-add-skills");
     expect(html).not.toContain("cv-pool-add-experience");
@@ -164,7 +162,7 @@ describe("T19 S13 CV builder", () => {
     expect(html).toContain("Suggested");
     expect(html).toContain('aria-current="true"');
     const details = html.match(/<details[^>]*class="cv-pool"[^>]*>/g) ?? [];
-    expect(details.some((tag) => tag.includes(" open"))).toBe(true);
+    expect(details.some((entry) => entry.includes(" open"))).toBe(true);
   });
 
   it("keeps the interface language separate from the CV language", () => {
@@ -183,224 +181,252 @@ describe("T19 S13 CV builder", () => {
     const save = html.match(/<button[^>]*>Save changes<\/button>/)?.[0] ?? "";
     expect(save).toContain("disabled");
   });
-});
 
-describe("T19 CV preview, panels and view helpers", () => {
-  it("tells the user that unsaved edits are not in the preview", () => {
-    const model = buildCvPreviewModel({ document: documentRow(), items: graduateItems() });
-    const dirty = renderToStaticMarkup(<CvPreview model={model} locale="en" dirty />);
-    const clean = renderToStaticMarkup(<CvPreview model={model} locale="en" dirty={false} />);
-    expect(dirty).toContain("Unsaved changes are not shown until you save.");
-    expect(clean).not.toContain("Unsaved changes are not shown");
-    expect(dirty).toContain("Bullet 301");
-  });
-
-  it("asks before removing a parent and names each child achievement from client state", () => {
-    const html = renderToStaticMarkup(
-      <CvRemoveDialog locale="en" open name="Skripsi Sistem Antrian" childNames={["Title 301", "Title 305"]} busy={false} onCancel={() => undefined} onConfirm={() => undefined} />,
-    );
-    expect(html).toContain("Remove Skripsi Sistem Antrian?");
-    expect(html).toContain("<li>Title 301</li>");
-    expect(html).toContain("Remove parent and its achievements");
-    expect(html).toContain("Cancel");
-  });
-
-  it("presents each conflicting field with both versions and a Keep mine / Use saved choice", () => {
-    const html = renderToStaticMarkup(
-      <CvConflictPanel locale="en" headingRef={{ current: null }} onResolve={() => undefined} fields={[{ key: "summary", label: "Summary", mine: "My text", saved: "Their text" }]} />,
-    );
-    expect(html).toContain("This CV changed somewhere else");
-    expect(html).toContain("My text");
-    expect(html).toContain("Their text");
-    expect(html).toContain("Keep mine");
-    expect(html).toContain("Use saved");
-  });
-
-  it("accepts a highlight only for an unselected achievement in the caller's own pool", () => {
-    const options = pool();
-    expect(resolveHighlight(options, uuid(303))).toBe(uuid(303));
-    expect(resolveHighlight(options, uuid(301))).toBeNull();
-    expect(resolveHighlight(options, uuid(999))).toBeNull();
-    expect(resolveHighlight(options, null)).toBeNull();
-    expect(resolveHighlight(options, "not-a-uuid")).toBeNull();
-  });
-
-  it("reduces pool rows to display text", () => {
-    const options = toPoolOptions({
-      experience: [{ row: { id: uuid(1), role_title: "Analis", organization: "PT Magang" } as never, selected: false }],
-      projects: [], achievements: [{ row: { id: uuid(2), title: "Hasil", cv_bullet: "Bullet", achieved_on: null, experience_id: null, project_id: null, revision: 1 }, selected: true }],
-      education: [], skills: [], certifications: [],
-    });
-    expect(options.experience[0]).toMatchObject({ sourceType: "experience", label: "Analis · PT Magang", selected: false });
-    expect(options.achievements[0]).toMatchObject({ sourceType: "achievement", label: "Hasil", detail: "Bullet", selected: true });
-    expect(JSON.stringify(options)).not.toContain("user_id");
-  });
-});
-
-describe("T20 S13 freshness review", () => {
-  const achievementLive = (title: string, bullet: string) => ({
-    schema_version: "cv-source.v1" as const, source_type: "achievement" as const, source_id: uuid(301), title, cv_bullet: bullet,
-    achieved_on: "2023-05-10", experience_id: null, project_id: uuid(101),
-  });
-  const rows = (): CvFreshnessRow[] => [
-    { target: "item", item_id: uuid(1), state: "changed", live_revision: 4, live_snapshot: { ...({ schema_version: "cv-source.v1", source_type: "education", source_id: uuid(201), institution: "Kampus Baru", qualification: "S1", field_of_study: "Informatika", description: null, start_date: "2019-01-01", start_precision: "year", end_date: "2023-01-01", end_precision: "year", is_current: false } as const) } },
-    { target: "item", item_id: uuid(2), state: "fresh", live_revision: 1, live_snapshot: null },
-    { target: "item", item_id: uuid(3), state: "kept", live_revision: 5, live_snapshot: achievementLive("Title 301", "Bullet baru") },
-    { target: "item", item_id: uuid(4), state: "unconfirmed", live_revision: 2, live_snapshot: null },
-    { target: "item", item_id: uuid(5), state: "deleted", live_revision: null, live_snapshot: null },
-    { target: "profile", item_id: null, state: "changed", live_revision: 6, live_snapshot: { display_name: "Ani Baru", headline: "Graduate", summary: "Source summary", contact_email: "ani@example.com", phone: null, location: null, website: null } },
-  ];
-
-  it("renders a text badge, a review button and a summary for every item that needs review, and nothing for fresh ones", () => {
-    const html = render({ freshness: rows(), items: graduateItems().map((item, index) => (index === 4 ? { ...item, source_deleted: true } : item)) });
-    expect(html).toContain("Source changed");
-    expect(html).toContain("Saved wording kept");
-    expect(html).toContain("Source unconfirmed");
-    expect(html).toContain('id="cv-review"');
-    // The profile, the changed, the unconfirmed and the deleted item need review; the kept and fresh ones do not.
-    expect(html).toContain("4 items need review");
-    expect(html).toContain('aria-label="Review change for S1, Informatika"');
-    expect(html).toContain('href="#cv-profile-heading"');
-    expect(html).toContain(`href="#cv-item-${uuid(1)}"`);
-    const secondItem = html.match(new RegExp(`<li[^>]*data-item-id="${uuid(2)}"[^>]*>`))?.[0] ?? "";
-    expect(secondItem).toContain('data-freshness="fresh"');
-    expect(html).not.toContain(`cv-review-open-${uuid(2)}`);
-  });
-
-  it("offers the bulk refresh only when a changed item has no manual wording", () => {
-    expect(render({ freshness: rows() })).toContain("Refresh all items without manual wording");
-    const withWording = graduateItems().map((item) => (item.id === uuid(1) ? { ...item, override_text: "Teks saya" } : item));
-    expect(render({ freshness: rows(), items: withWording })).not.toContain("Refresh all items without manual wording");
-    expect(render({ freshness: [] })).not.toContain('id="cv-review"');
-    expect(render({ freshness: [{ target: "item", item_id: uuid(1), state: "kept", live_revision: 3, live_snapshot: achievementLive("T", "B") }] })).not.toContain('id="cv-review"');
-  });
-
-  it("keeps every review panel closed until the user opens one, and the preview shows the saved CV only", () => {
-    const html = render({ freshness: rows() });
-    expect(html).not.toContain('data-testid="cv-review-panel"');
-    expect(html).toContain('aria-expanded="false"');
-    expect(html).toContain("Bullet 301");
-    expect(html).not.toContain("Bullet baru");
-  });
-
-  it("gives the achievement pool a stable anchor for the dashboard link", () => {
-    expect(render()).toContain('id="cv-pool-achievements"');
-  });
-
-  const panel = (over: Partial<React.ComponentProps<typeof CvReviewPanel>> = {}) =>
-    renderToStaticMarkup(
-      <CvReviewPanel
-        locale="en" id="cv-review-x" name="Title 301" kind="item" state="changed" hasOverride={false} overrideText={null}
-        rows={[{ label: "Description", saved: "Bullet lama", live: "Bullet baru" }]} contextChanged={false}
-        choices={[{ id: "refresh", action: "refresh", primary: true }, { id: "keep_saved", action: "keep", primary: false }]}
-        blocked={false} busy={false} achievementId={null} onChoose={() => undefined} {...over}
-      />,
-    );
-
-  it("compares the saved and current version and labels the two primary choices for an item without wording", () => {
-    const html = panel();
-    expect(html).toContain("Saved on CV");
-    expect(html).toContain("Current source");
-    expect(html).toContain("Bullet lama");
-    expect(html).toContain("Bullet baru");
-    expect(html).toContain('aria-label="Refresh Title 301 from source"');
-    expect(html).toContain('aria-label="Keep saved wording for Title 301"');
-    expect(html).toContain("Refresh from source");
-    expect(html).toContain("Keep saved wording");
-    expect(html).not.toContain("Replace from source");
-  });
-
-  it("shows the user's own wording and offers Keep my wording first and Replace from source second", () => {
-    const html = panel({
-      hasOverride: true, overrideText: "Kalimat saya",
-      choices: [{ id: "keep_mine", action: "refresh", primary: true }, { id: "replace", action: "replace", primary: false }],
-    });
-    expect(html).toContain("Your wording");
-    expect(html).toContain("Kalimat saya");
-    expect(html.indexOf("Keep my wording")).toBeLessThan(html.indexOf("Replace from source"));
-    expect(html).toContain("Your own wording stays on the CV");
-    const primary = html.match(/<button[^>]*>Keep my wording<\/button>/)?.[0] ?? "";
-    expect(primary).toContain("button-primary");
-  });
-
-  it("disables the actions with a visible reason while unsaved wording exists", () => {
-    const html = panel({ blocked: true });
-    expect(html).toContain("Save or discard your wording first.");
-    expect(html.match(/<button[^>]*disabled/g)).toHaveLength(2);
-    expect(html).toContain('aria-describedby="cv-review-x-reason"');
-    expect(panel({ blocked: false })).not.toContain("Save or discard your wording first.");
-    expect(panel({ busy: true }).match(/<button[^>]*disabled/g)).toHaveLength(2);
-  });
-
-  it("explains a deleted source without offering a refresh and links an unconfirmed achievement to its detail page", () => {
-    const deleted = panel({ state: "deleted", choices: [], rows: [] });
-    expect(deleted).toContain("The record was deleted, so there is nothing to refresh.");
-    expect(deleted).not.toContain("<button");
-    const unconfirmed = panel({ state: "unconfirmed", choices: [], rows: [], achievementId: uuid(301) });
-    expect(unconfirmed).toContain(`href="/achievements/${uuid(301)}"`);
-    expect(unconfirmed).toContain("Open achievement");
-    expect(unconfirmed).not.toContain("<button");
-  });
-
-  it("notes a moved parent link when nothing visible differs, and shows a kept state without choices that overwrite", () => {
-    expect(panel({ rows: [], contextChanged: true })).toContain("The project or experience this record belongs to changed.");
-    const kept = panel({ state: "kept", choices: [{ id: "refresh", action: "refresh", primary: false }] });
-    expect(kept).toContain("You kept the saved wording for the current version");
-    expect(kept).not.toContain("Replace from source");
-    expect(kept).not.toContain("button-primary");
-  });
-
-  it("localizes the review text in Indonesian", () => {
-    const html = panel({ locale: "id" });
-    expect(html).toContain("Tersimpan di CV");
-    expect(html).toContain("Sumber terbaru");
-    expect(html).toContain("Perbarui dari sumber");
-  });
-
-  it("renders the summary with a count heading, per-entry links and the bulk action", () => {
-    const html = renderToStaticMarkup(
-      <CvReviewSummary
-        locale="en" busy={false} bulkCount={2} onBulk={() => undefined}
-        entries={[{ kind: "profile", itemId: null, state: "changed", name: "Profile" }, { kind: "item", itemId: uuid(1), state: "deleted", name: "S1" }]}
-      />,
-    );
-    expect(html).toContain("2 items need review");
-    expect(html).toContain('href="#cv-profile-heading"');
-    expect(html).toContain(`href="#cv-item-${uuid(1)}"`);
-    expect(html).toContain("Source deleted");
-    expect(html).toContain("Refresh all items without manual wording");
-    const one = renderToStaticMarkup(<CvReviewSummary locale="en" busy={false} bulkCount={0} onBulk={() => undefined} entries={[{ kind: "profile", itemId: null, state: "changed", name: "Profile" }]} />);
-    expect(one).toContain("1 item needs review");
-    expect(one).not.toContain("Refresh all items");
-  });
-
-  it("reviews the profile with the seven source fields and replaces overrides only by explicit choice", () => {
-    const html = renderToStaticMarkup(
-      <CvProfileEditor
-        locale="en" draft={{}} sourceValues={{}} problems={{}} onDraftChange={() => undefined}
-        review={{
-          state: "changed", open: true, blocked: false, busy: false, hasOverride: true,
-          rows: [{ label: "Name", saved: "Ani Contoh", live: "Ani Baru" }],
-          choices: [{ id: "keep_mine", action: "refresh", primary: true }, { id: "replace", action: "replace", primary: false }],
-          onToggle: () => undefined, onChoose: () => undefined,
-        }}
-      />,
-    );
-    expect(html).toContain("Source changed");
-    expect(html).toContain('id="cv-review-open-profile"');
-    expect(html).toContain("Ani Baru");
-    expect(html).toContain("Keep my wording");
-    expect(html).toContain("Replace from source");
-    const closed = renderToStaticMarkup(<CvProfileEditor locale="en" draft={{}} sourceValues={{}} problems={{}} onDraftChange={() => undefined} review={null} />);
-    expect(closed).not.toContain("cv-review-open-profile");
-  });
-});
-
-describe("Gate M4: the scrollable preview column", () => {
-  it("is a labelled, focusable region so that a keyboard user can scroll it (WCAG 2.1.1)", () => {
+  it("is a labelled, focusable preview region for keyboard scrolling", () => {
     const column = render().match(/<div class="cv-preview-column"[^>]*>/)?.[0] ?? "";
     expect(column).toContain('role="region"');
     expect(column).toContain('aria-label="Preview"');
     expect(column).toContain('tabindex="0"');
+  });
+
+  describe("T19 CV preview, panels and view helpers", () => {
+    it("tells the user that unsaved edits are not in the preview", () => {
+      const model = buildCvPreviewModel({ document: documentRow(), items: graduateItems() });
+      const dirty = renderToStaticMarkup(<CvPreview model={model} locale="en" dirty />);
+      const clean = renderToStaticMarkup(<CvPreview model={model} locale="en" dirty={false} />);
+      expect(dirty).toContain("Unsaved changes are not shown until you save.");
+      expect(clean).not.toContain("Unsaved changes are not shown");
+      expect(dirty).toContain("Bullet 301");
+    });
+
+    it("asks before removing a parent and names each child achievement from client state", () => {
+      const html = renderToStaticMarkup(
+        <CvRemoveDialog locale="en" open name="Skripsi Sistem Antrian" childNames={["Title 301", "Title 305"]} busy={false} onCancel={() => undefined} onConfirm={() => undefined} />,
+      );
+      expect(html).toContain("Remove Skripsi Sistem Antrian?");
+      expect(html).toContain("<li>Title 301</li>");
+      expect(html).toContain("Remove parent and its achievements");
+      expect(html).toContain("Cancel");
+    });
+
+    it("presents each conflicting field with both versions and a Keep mine / Use saved choice", () => {
+      const html = renderToStaticMarkup(
+        <CvConflictPanel locale="en" headingRef={{ current: null }} onResolve={() => undefined} fields={[{ key: "summary", label: "Summary", mine: "My text", saved: "Their text" }]} />,
+      );
+      expect(html).toContain("This CV changed somewhere else");
+      expect(html).toContain("My text");
+      expect(html).toContain("Their text");
+      expect(html).toContain("Keep mine");
+      expect(html).toContain("Use saved");
+    });
+
+    it("accepts a highlight only for an unselected achievement in the caller's own pool", () => {
+      const options = pool();
+      expect(resolveHighlight(options, uuid(303))).toBe(uuid(303));
+      expect(resolveHighlight(options, uuid(301))).toBeNull();
+      expect(resolveHighlight(options, uuid(999))).toBeNull();
+      expect(resolveHighlight(options, null)).toBeNull();
+      expect(resolveHighlight(options, "not-a-uuid")).toBeNull();
+    });
+
+    it("reduces pool rows to display text", () => {
+      const options = toPoolOptions({
+        experience: [{ row: { id: uuid(1), role_title: "Analis", organization: "PT Magang" } as never, selected: false }],
+        projects: [], achievements: [{ row: { id: uuid(2), title: "Hasil", cv_bullet: "Bullet", achieved_on: null, experience_id: null, project_id: null, revision: 1 }, selected: true }],
+        education: [], skills: [], certifications: [],
+      });
+      expect(options.experience[0]).toMatchObject({ sourceType: "experience", label: "Analis · PT Magang", selected: false });
+      expect(options.achievements[0]).toMatchObject({ sourceType: "achievement", label: "Hasil", detail: "Bullet", selected: true });
+      expect(JSON.stringify(options)).not.toContain("user_id");
+    });
+  });
+
+  describe("T20 S13 freshness review UI", () => {
+    const achievementLive = (title: string, bullet: string) => ({
+      schema_version: "cv-source.v1" as const, source_type: "achievement" as const, source_id: uuid(301), title, cv_bullet: bullet,
+      achieved_on: "2023-05-10", experience_id: null, project_id: uuid(101),
+    });
+    const rows = (): CvFreshnessRow[] => [
+      { target: "item", item_id: uuid(1), state: "changed", live_revision: 4, live_snapshot: { schema_version: "cv-source.v1", source_type: "education", source_id: uuid(201), institution: "Kampus Baru", qualification: "S1", field_of_study: "Informatika", description: null, start_date: "2019-01-01", start_precision: "year", end_date: "2023-01-01", end_precision: "year", is_current: false } },
+      { target: "item", item_id: uuid(2), state: "fresh", live_revision: 1, live_snapshot: null },
+      { target: "item", item_id: uuid(3), state: "kept", live_revision: 5, live_snapshot: achievementLive("Title 301", "Bullet baru") },
+      { target: "item", item_id: uuid(4), state: "unconfirmed", live_revision: 2, live_snapshot: null },
+      { target: "item", item_id: uuid(5), state: "deleted", live_revision: null, live_snapshot: null },
+      { target: "profile", item_id: null, state: "changed", live_revision: 6, live_snapshot: { display_name: "Ani Baru", headline: "Graduate", summary: "Source summary", contact_email: "ani@example.com", phone: null, location: null, website: null } },
+    ];
+
+    it("renders a text badge, a review button and a summary for every item that needs review, and nothing for fresh ones", () => {
+      const html = render({ freshness: rows(), items: graduateItems().map((item, index) => (index === 4 ? { ...item, source_deleted: true } : item)) });
+      expect(html).toContain("Source changed");
+      expect(html).toContain("Saved wording kept");
+      expect(html).toContain("Source unconfirmed");
+      expect(html).toContain('id="cv-review"');
+      expect(html).toContain("4 items need review");
+      expect(html).toContain('aria-label="Review change for S1, Informatika"');
+      expect(html).toContain('href="#cv-profile-heading"');
+      expect(html).toContain(`href="#cv-item-${uuid(1)}"`);
+      const secondItem = html.match(new RegExp(`<li[^>]*data-item-id="${uuid(2)}"[^>]*>`))?.[0] ?? "";
+      expect(secondItem).toContain('data-freshness="fresh"');
+      expect(html).not.toContain(`cv-review-open-${uuid(2)}`);
+    });
+
+    it("offers the bulk refresh only when a changed item has no manual wording", () => {
+      expect(render({ freshness: rows() })).toContain("Refresh all items without manual wording");
+      const withWording = graduateItems().map((item) => (item.id === uuid(1) ? { ...item, override_text: "Teks saya" } : item));
+      expect(render({ freshness: rows(), items: withWording })).not.toContain("Refresh all items without manual wording");
+      expect(render({ freshness: [] })).not.toContain('id="cv-review"');
+      expect(render({ freshness: [{ target: "item", item_id: uuid(1), state: "kept", live_revision: 3, live_snapshot: achievementLive("T", "B") }] })).not.toContain('id="cv-review"');
+    });
+
+    it("keeps every review panel closed until the user opens one, and the preview shows the saved CV only", () => {
+      const html = render({ freshness: rows() });
+      expect(html).not.toContain('data-testid="cv-review-panel"');
+      expect(html).toContain('aria-expanded="false"');
+      expect(html).toContain("Bullet 301");
+      expect(html).not.toContain("Bullet baru");
+    });
+
+    it("gives the achievement pool a stable anchor for the dashboard link", () => {
+      expect(render()).toContain('id="cv-pool-achievements"');
+    });
+
+    const panel = (over: Partial<React.ComponentProps<typeof CvReviewPanel>> = {}) =>
+      renderToStaticMarkup(
+        <CvReviewPanel
+          locale="en" id="cv-review-x" name="Title 301" kind="item" state="changed" hasOverride={false} overrideText={null}
+          rows={[{ label: "Description", saved: "Bullet lama", live: "Bullet baru" }]} contextChanged={false}
+          choices={[{ id: "refresh", action: "refresh", primary: true }, { id: "keep_saved", action: "keep", primary: false }]}
+          blocked={false} busy={false} achievementId={null} onChoose={() => undefined} {...over}
+        />,
+      );
+
+    it("compares saved vs current version and respects manual wording overrides in review panels", () => {
+      const html = panel();
+      expect(html).toContain("Saved on CV");
+      expect(html).toContain("Current source");
+      expect(html).toContain("Bullet lama");
+      expect(html).toContain("Bullet baru");
+      expect(html).toContain('aria-label="Refresh Title 301 from source"');
+      expect(html).toContain('aria-label="Keep saved wording for Title 301"');
+      expect(html).toContain("Refresh from source");
+      expect(html).toContain("Keep saved wording");
+      expect(html).not.toContain("Replace from source");
+
+      const mine = panel({
+        hasOverride: true, overrideText: "Kalimat saya",
+        choices: [{ id: "keep_mine", action: "refresh", primary: true }, { id: "replace", action: "replace", primary: false }],
+      });
+      expect(mine).toContain("Your wording");
+      expect(mine).toContain("Kalimat saya");
+      expect(mine.indexOf("Keep my wording")).toBeLessThan(mine.indexOf("Replace from source"));
+      expect(mine).toContain("Your own wording stays on the CV");
+      expect(mine.match(/<button[^>]*>Keep my wording<\/button>/)?.[0] ?? "").toContain("button-primary");
+    });
+
+    it("disables actions when blocked/busy, handles deleted/unconfirmed/kept states, and localizes in id", () => {
+      const blocked = panel({ blocked: true });
+      expect(blocked).toContain("Save or discard your wording first.");
+      expect(blocked.match(/<button[^>]*disabled/g)).toHaveLength(2);
+      expect(blocked).toContain('aria-describedby="cv-review-x-reason"');
+      expect(panel({ blocked: false })).not.toContain("Save or discard your wording first.");
+      expect(panel({ busy: true }).match(/<button[^>]*disabled/g)).toHaveLength(2);
+
+      const deleted = panel({ state: "deleted", choices: [], rows: [] });
+      expect(deleted).toContain("The record was deleted, so there is nothing to refresh.");
+      expect(deleted).not.toContain("<button");
+      const unconfirmed = panel({ state: "unconfirmed", choices: [], rows: [], achievementId: uuid(301) });
+      expect(unconfirmed).toContain(`href="/achievements/${uuid(301)}"`);
+      expect(unconfirmed).toContain("Open achievement");
+      expect(unconfirmed).not.toContain("<button");
+
+      expect(panel({ rows: [], contextChanged: true })).toContain("The project or experience this record belongs to changed.");
+      const kept = panel({ state: "kept", choices: [{ id: "refresh", action: "refresh", primary: false }] });
+      expect(kept).toContain("You kept the saved wording for the current version");
+      expect(kept).not.toContain("Replace from source");
+      expect(kept).not.toContain("button-primary");
+
+      const idHtml = panel({ locale: "id" });
+      expect(idHtml).toContain("Tersimpan di CV");
+      expect(idHtml).toContain("Sumber terbaru");
+      expect(idHtml).toContain("Perbarui dari sumber");
+    });
+
+    it("renders the summary with a count heading, per-entry links and the bulk action", () => {
+      const html = renderToStaticMarkup(
+        <CvReviewSummary
+          locale="en" busy={false} bulkCount={2} onBulk={() => undefined}
+          entries={[{ kind: "profile", itemId: null, state: "changed", name: "Profile" }, { kind: "item", itemId: uuid(1), state: "deleted", name: "S1" }]}
+        />,
+      );
+      expect(html).toContain("2 items need review");
+      expect(html).toContain('href="#cv-profile-heading"');
+      expect(html).toContain(`href="#cv-item-${uuid(1)}"`);
+      expect(html).toContain("Source deleted");
+      expect(html).toContain("Refresh all items without manual wording");
+      const one = renderToStaticMarkup(<CvReviewSummary locale="en" busy={false} bulkCount={0} onBulk={() => undefined} entries={[{ kind: "profile", itemId: null, state: "changed", name: "Profile" }]} />);
+      expect(one).toContain("1 item needs review");
+      expect(one).not.toContain("Refresh all items");
+    });
+
+    it("reviews the profile with the seven source fields and replaces overrides only by explicit choice", () => {
+      const html = renderToStaticMarkup(
+        <CvProfileEditor
+          locale="en" draft={{}} sourceValues={{}} problems={{}} onDraftChange={() => undefined}
+          review={{
+            state: "changed", open: true, blocked: false, busy: false, hasOverride: true,
+            rows: [{ label: "Name", saved: "Ani Contoh", live: "Ani Baru" }],
+            choices: [{ id: "keep_mine", action: "refresh", primary: true }, { id: "replace", action: "replace", primary: false }],
+            onToggle: () => undefined, onChoose: () => undefined,
+          }}
+        />,
+      );
+      expect(html).toContain("Source changed");
+      expect(html).toContain('id="cv-review-open-profile"');
+      expect(html).toContain("Ani Baru");
+      expect(html).toContain("Keep my wording");
+      expect(html).toContain("Replace from source");
+      const closed = renderToStaticMarkup(<CvProfileEditor locale="en" draft={{}} sourceValues={{}} problems={{}} onDraftChange={() => undefined} review={null} />);
+      expect(closed).not.toContain("cv-review-open-profile");
+    });
+  });
+});
+
+describe("profile record deep links", () => {
+  const OWNER_ID = "b3604674-f6d4-4382-a253-ec8af2560a86";
+  const EXPERIENCE_ID = "2fd50de3-b317-4515-b76e-8425909c0b15";
+  const EDUCATION_ID = "120886f3-6f71-4f43-8f1b-045bc20e3fa1";
+
+  const experience: ExperienceRow = {
+    id: EXPERIENCE_ID, user_id: OWNER_ID, organization: "Northwind", role_title: "Analyst", description: null,
+    kind: "employment", start_date: "2021-03-01", start_precision: "month", end_date: "2023-06-01", end_precision: "month", is_current: false,
+    created_at: "2026-09-26T00:00:00.000Z", updated_at: "2026-09-26T00:00:00.000Z", revision: 1,
+  };
+
+  const education: EducationRow = {
+    id: EDUCATION_ID, user_id: OWNER_ID, institution: "Universitas Indonesia", qualification: "S.Kom", field_of_study: null, description: null,
+    start_date: "2016-01-01", start_precision: "year", end_date: "2020-01-01", end_precision: "year", is_current: false,
+    created_at: "2026-09-26T00:00:00.000Z", updated_at: "2026-09-26T00:00:00.000Z", revision: 1,
+  };
+
+  function renderProfile(openRecordId?: string): string {
+    return renderToStaticMarkup(
+      <FoundationEditors
+        ownerId={OWNER_ID} experiences={[experience]} education={[education]} certifications={[]} skills={[]}
+        releaseCounts={{}} releaseCountUnavailable={false} locale="en" openRecordId={openRecordId}
+      />,
+    );
+  }
+
+  it("opens only the matching experience or education record", () => {
+    const html = renderProfile(EXPERIENCE_ID);
+    expect(html).toContain(`id="experience-${EXPERIENCE_ID}" open=""`);
+    expect(html).toContain(`id="education-${EDUCATION_ID}"`);
+    expect(html).not.toMatch(new RegExp(`<details[^>]*id="education-${EDUCATION_ID}"[^>]*open`));
+  });
+
+  it("leaves record editors closed for an unrelated target", () => {
+    const html = renderProfile("d4c19443-e40f-468c-824c-a51e2f7990ba");
+    expect(html).not.toMatch(new RegExp(`<details[^>]*id="experience-${EXPERIENCE_ID}"[^>]*open`));
+    expect(html).not.toMatch(new RegExp(`<details[^>]*id="education-${EDUCATION_ID}"[^>]*open`));
   });
 });
